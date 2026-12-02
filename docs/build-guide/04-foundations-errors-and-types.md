@@ -1,5 +1,7 @@
 # Part 04 — Foundations: Errors & Types
 
+> **Since Part 19** `app.ts` exports a `createApp()` factory instead of one shared `app` (each test gets fresh rate-limit counters), and the routers are factories too. The order of middlewares shown here still holds.
+
 You now have a database and a way to talk to it. Before writing your first real endpoint, build two more foundations that every endpoint from here on will depend on: **a consistent way to fail**, and **a consistent way to describe your data's shape**. Skipping either of these and "adding them later" is exactly how you end up with eight different ad hoc error-response formats and a codebase full of `any`.
 
 ## Part A — A consistent way to fail

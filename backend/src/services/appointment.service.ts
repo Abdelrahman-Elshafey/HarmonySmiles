@@ -1,5 +1,5 @@
 import { query, withTransaction } from '../config/db.js';
-import { DatabaseError } from 'pg';
+import { DatabaseError, type PoolClient } from 'pg';
 import type {
   Appointment,
   AppointmentStatus,
@@ -34,9 +34,43 @@ const UPSERT_PATIENT_SQL = `
   RETURNING id
 `;
 
+// Q3 (S1): a phone may hold at most this many upcoming (Pending/Confirmed, not yet started)
+// appointments, counted over every patient on that phone, so a family can't be used to get around it.
+export const MAX_UPCOMING_BOOKINGS_PER_PHONE = 2;
+
+// Lock namespace for pg_advisory_xact_lock(namespace, key): keeps these locks apart from the migrator's.
+const BOOKING_LOCK_NAMESPACE = 1;
+
+const assertBookingCapNotReached = async (client: PoolClient, phone: string): Promise<void> => {
+  // Two simultaneous bookings for one phone would both count 1 and both insert. This lock makes the
+  // second wait until the first commits, so it counts 2. It's released at COMMIT/ROLLBACK, and only
+  // bookings for the *same* phone wait for each other.
+  await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [BOOKING_LOCK_NAMESPACE, phone]);
+
+  const { date, time } = getClinicNowDateTime();
+  const result = await client.query<{ upcoming: number }>(
+    `SELECT count(*)::int AS upcoming
+     FROM appointments a
+     JOIN patients p ON p.id = a.patient_id
+     WHERE p.phone = $1
+       AND a.status IN ('Pending', 'Confirmed')
+       AND (a.appointment_date > $2 OR (a.appointment_date = $2 AND a.appointment_time > $3))`,
+    [phone, date, time]
+  );
+
+  if ((result.rows[0]?.upcoming ?? 0) >= MAX_UPCOMING_BOOKINGS_PER_PHONE) {
+    throw new AppError(
+      `This phone number already has ${MAX_UPCOMING_BOOKINGS_PER_PHONE} upcoming appointments. Please call the clinic to book another one.`,
+      409
+    );
+  }
+};
+
 export const createAppointmentService = async (data: CreateAppointmentDTO): Promise<BookingConfirmation> => {
   try {
     return await withTransaction(async (client) => {
+      await assertBookingCapNotReached(client, data.phone);
+
       // A returning patient who gives an email updates it; one who leaves it empty keeps the old one.
       // The MRN year is the clinic's year, not the DB server's (B11: UTC is still last year on 1 Jan at 00:30 in Zurich).
       const patientRes = await client.query<{ id: number }>(UPSERT_PATIENT_SQL, [

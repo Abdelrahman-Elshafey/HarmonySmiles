@@ -20,20 +20,35 @@ import {
   patientIdParamSchema,
 } from '../middlewares/validators/admin.validator.js';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
+import { MINUTE, limitRequests } from '../middlewares/rateLimit.middleware.js';
 
-export const adminRouter = Router();
+// A factory, not a module-level router: each app gets its own rate-limit counters (see createApp).
+export const createAdminRouter = (): Router => {
+  const router = Router();
 
-adminRouter.post('/login', validate(loginSchema), login);
+  // SECURITY (S1): slows down password guessing. Only failed attempts count, so an admin
+  // who logs in correctly is never locked out; 10 wrong passwords per 15 minutes per IP.
+  const loginLimit = limitRequests({
+    limit: 10,
+    windowMs: 15 * MINUTE,
+    message: 'Too many failed login attempts. Please wait 15 minutes and try again.',
+    onlyFailures: true,
+  });
 
-// Routes below this line are protected automatically — no per-route check needed.
-adminRouter.use(authMiddleware);
+  router.post('/login', loginLimit, validate(loginSchema), login);
 
-adminRouter.get('/appointments', validate(listAppointmentsSchema), listAppointments);
-adminRouter.get('/appointments/:id', validate(appointmentIdParamSchema), getAppointmentById);
-adminRouter.patch('/appointments/:id/confirm', validate(appointmentIdParamSchema), confirmAppointment);
-adminRouter.patch('/appointments/:id/cancel', validate(appointmentIdParamSchema), cancelAppointment);
-adminRouter.patch('/appointments/:id/complete', validate(appointmentIdParamSchema), completeAppointment);
-adminRouter.patch('/appointments/:id/no-show', validate(appointmentIdParamSchema), noShowAppointment);
-adminRouter.delete('/appointments/:id', validate(appointmentIdParamSchema), deleteAppointment);
-adminRouter.get('/patients', validate(listPatientsSchema), listPatients);
-adminRouter.get('/patients/:id', validate(patientIdParamSchema), getPatientProfile);
+  // Routes below this line are protected automatically — no per-route check needed.
+  router.use(authMiddleware);
+
+  router.get('/appointments', validate(listAppointmentsSchema), listAppointments);
+  router.get('/appointments/:id', validate(appointmentIdParamSchema), getAppointmentById);
+  router.patch('/appointments/:id/confirm', validate(appointmentIdParamSchema), confirmAppointment);
+  router.patch('/appointments/:id/cancel', validate(appointmentIdParamSchema), cancelAppointment);
+  router.patch('/appointments/:id/complete', validate(appointmentIdParamSchema), completeAppointment);
+  router.patch('/appointments/:id/no-show', validate(appointmentIdParamSchema), noShowAppointment);
+  router.delete('/appointments/:id', validate(appointmentIdParamSchema), deleteAppointment);
+  router.get('/patients', validate(listPatientsSchema), listPatients);
+  router.get('/patients/:id', validate(patientIdParamSchema), getPatientProfile);
+
+  return router;
+};

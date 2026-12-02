@@ -1,7 +1,13 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
-import app from './app.js';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from './app.js';
 import { adminAuth } from './test/helpers.js';
+
+// A fresh app per test: fresh rate-limit counters, so tests can't use up each other's limits.
+let app = createApp();
+beforeEach(() => {
+  app = createApp();
+});
 
 // HTTP-level tests that never reach the database: every request here is answered by
 // validation, auth or the error middleware before a service runs.
@@ -70,6 +76,60 @@ describe('app (no database)', () => {
   it('R6: every response carries an X-Request-Id that matches its log line', async () => {
     const res = await request(app).get('/health');
     expect(res.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('S8: security headers are set (helmet), and Express is not advertised', async () => {
+    const res = await request(app).get('/health');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('SAMEORIGIN');
+    expect(res.headers['x-powered-by']).toBeUndefined();
+  });
+
+  it('S3: only the allowed origins get a CORS header', async () => {
+    const allowList = createApp({ corsOrigins: ['https://harmonysmiles.aelshafey.com'] });
+
+    const ours = await request(allowList).get('/health').set('Origin', 'https://harmonysmiles.aelshafey.com');
+    expect(ours.headers['access-control-allow-origin']).toBe('https://harmonysmiles.aelshafey.com');
+
+    const other = await request(allowList).get('/health').set('Origin', 'https://evil.example');
+    expect(other.headers['access-control-allow-origin']).toBeUndefined();
+  });
+
+  it('S1: 10 failed logins per IP, then 429 in the usual error shape', async () => {
+    for (let i = 0; i < 10; i++) {
+      expect((await request(app).post('/api/admin/login').send({})).status).toBe(400);
+    }
+    const res = await request(app).post('/api/admin/login').send({});
+    expect(res).toMatchObject({
+      status: 429,
+      body: { success: false, message: 'Too many failed login attempts. Please wait 15 minutes and try again.' },
+    });
+    expect(res.headers.ratelimit).toBeDefined(); // tells the client the limit and when it resets
+  });
+
+  it('S1: 10 booking attempts per IP per hour, then 429', async () => {
+    for (let i = 0; i < 10; i++) {
+      await request(app).post('/api/appointments').send({});
+    }
+    expect((await request(app).post('/api/appointments').send({})).status).toBe(429);
+    // Other routes have their own counters.
+    expect((await request(app).get('/api/available-slots')).status).toBe(400);
+  });
+
+  it('S1: behind one proxy, each client is counted by its real IP (X-Forwarded-For)', async () => {
+    const behindCaddy = createApp({ trustProxyHops: 1 });
+    const login = (ip: string) => request(behindCaddy).post('/api/admin/login').set('X-Forwarded-For', ip).send({});
+
+    for (let i = 0; i < 10; i++) await login('203.0.113.1');
+    expect((await login('203.0.113.1')).status).toBe(429);
+    expect((await login('203.0.113.2')).status).toBe(400); // another client, its own counter
+  });
+
+  it('S1: without a trusted proxy, a faked X-Forwarded-For does not reset the limit', async () => {
+    const login = (ip: string) => request(app).post('/api/admin/login').set('X-Forwarded-For', ip).send({});
+
+    for (let i = 0; i < 10; i++) await login(`203.0.113.${i}`);
+    expect((await login('203.0.113.99')).status).toBe(429);
   });
 
   it('R4: /health/db answers 503 when the database is unreachable', async () => {

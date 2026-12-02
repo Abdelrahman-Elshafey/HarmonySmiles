@@ -37,6 +37,25 @@ describe('parseEnv', () => {
     expect(missing).toEqual(expect.arrayContaining(['DB_HOST', 'DB_USER', 'DB_PASSWORD', 'DB_NAME']));
   });
 
+  it('S3: CORS_ORIGINS is a comma-separated list, reduced to bare origins', () => {
+    const result = parseEnv({ ...valid, CORS_ORIGINS: 'https://harmonysmiles.aelshafey.com/ , http://localhost:5500' });
+    expect(result.data?.CORS_ORIGINS).toEqual(['https://harmonysmiles.aelshafey.com', 'http://localhost:5500']);
+    expect(parseEnv(valid).data?.CORS_ORIGINS).toBeUndefined(); // unset = any origin (local dev)
+    expect(parseEnv({ ...valid, CORS_ORIGINS: '' }).data?.CORS_ORIGINS).toBeUndefined(); // as in .env.example
+    expect(errors({ ...valid, CORS_ORIGINS: 'harmonysmiles.aelshafey.com' })).toHaveLength(1); // no scheme
+  });
+
+  it('S3: production refuses to start without CORS_ORIGINS', () => {
+    expect(errors({ ...valid, NODE_ENV: 'production' })).toEqual(['CORS_ORIGINS: CORS_ORIGINS is required in production']);
+    expect(parseEnv({ ...valid, NODE_ENV: 'production', CORS_ORIGINS: 'https://a.example' }).success).toBe(true);
+  });
+
+  it('TRUST_PROXY_HOPS defaults to 0 (no proxy) and must be a small whole number', () => {
+    expect(parseEnv(valid).data?.TRUST_PROXY_HOPS).toBe(0);
+    expect(parseEnv({ ...valid, TRUST_PROXY_HOPS: '1' }).data?.TRUST_PROXY_HOPS).toBe(1);
+    expect(errors({ ...valid, TRUST_PROXY_HOPS: 'yes' })).toHaveLength(1);
+  });
+
   it('refuses a typo in DB_SSL or NODE_ENV instead of guessing', () => {
     expect(parseEnv({ ...valid, DB_SSL: 'yes' }).success).toBe(false);
     expect(parseEnv({ ...valid, NODE_ENV: 'prod' }).success).toBe(false);
