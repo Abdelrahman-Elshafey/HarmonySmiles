@@ -66,6 +66,25 @@ The fix:
 ```
 `release(err)` is pg's way of saying "this client is broken, close it". The test makes a transaction kill its own connection (`SELECT pg_terminate_backend(pg_backend_pid())`), then checks that the error is the real one (Postgres code `57P01`) and that the next query still works.
 
+### The test found a worse bug: an `'error'` nobody hears (R10)
+
+The R9 test passed on Windows and then failed in CI on Linux, with an *unhandled* `Connection terminated unexpectedly`. The cause is a rule of Node's `EventEmitter`: **an `'error'` event that nobody listens to is thrown**, and an exception thrown from inside a socket handler ends the whole process.
+
+A pg client emits `'error'` when its connection drops while no query is running. Idle clients in the pool are fine: the pool listens for them. But `pg-pool` *removes* its listener while a client is checked out. So in a transaction, if the connection drops *between* two queries, nothing listens, and the API crashes. On Windows, the `ROLLBACK` happened to be sent before the disconnect arrived, so the failure went to that query instead of the event. On Linux, the disconnect arrived first.
+
+The fix listens while the client is held:
+```ts
+const onConnectionError = (err: Error) => logger.warn({ err }, 'database connection lost during a transaction');
+client.on('error', onConnectionError);
+const releaseHealthy = () => {
+  client.removeListener('error', onConnectionError); // or listeners pile up on a reused client
+  client.release();
+};
+```
+The listener only logs: the failed query (or `ROLLBACK`) already reports the error to the caller. To make the test fail the same way on every OS, it now waits for the client's `'end'` before it continues, so the disconnect always lands while no query is running. It was then run on Linux in a `node:24` container (the same as CI) before being pushed again.
+
+**Two lessons:** a test that only fails on one OS is telling you about a timing difference, and the bug is real on the OS where it fails. And whenever you hold something that emits events (a socket, a DB client, a stream), ask: "who listens for its `'error'` right now?"
+
 ## 4. Which IP is "the client"? Logs too (R8)
 
 Part 19 taught Express to read the real client IP from `X-Forwarded-For` (`trust proxy`), and the rate limits use `req.ip`. But the request log was set up separately and used `remoteAddress`: the other end of the TCP connection. Behind Caddy, that's Caddy for every request.
