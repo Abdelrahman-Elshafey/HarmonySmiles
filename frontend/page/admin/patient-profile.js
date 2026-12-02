@@ -90,4 +90,29 @@ async function loadProfile() {
   }
 }
 
+// A patient's data-access request (nFADP): the API returns everything stored about them and logs the
+// export; the browser saves it as a JSON file the clinic can hand over.
+async function exportPatientData() {
+  const patientId = new URLSearchParams(window.location.search).get('id');
+  const button = document.getElementById('exportBtn');
+  button.disabled = true;
+
+  try {
+    const { data } = await adminFetch(`/admin/patients/${patientId}/export`);
+    const file = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(file);
+    link.download = `patient-${data.patient.medical_record_number}-export.json`;
+    link.click();
+    // Later, not right away: some browsers (Safari) cancel a download whose URL is revoked during click().
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+document.getElementById('exportBtn').addEventListener('click', exportPatientData);
+
 loadProfile();

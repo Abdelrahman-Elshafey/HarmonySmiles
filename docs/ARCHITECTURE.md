@@ -41,7 +41,8 @@ backend/
     controllers/                # appointments (public), admin, auth: read validated input, call a service, send JSON
     services/
       appointment.service.ts    # booking transaction, slots, admin list/get/delete, STATUS_TRANSITIONS + changeAppointmentStatus(), end-of-day sweep (closeFinishedDays)
-      patient.service.ts        # patient list + one patient (age derived from birth_year)
+      patient.service.ts        # patient list + one patient (age derived from birth_year); exportPatientService (logged)
+      audit.service.ts          # listAuditLogService: admin_audit_log, newest first, filters
       auth.service.ts           # login: bcrypt compare (dummy hash when the user doesn't exist), sign JWT; find admin by id
     middlewares/
       validate.middleware.ts    # validate(schema): parses {body, query, params}, replaces them with parsed output
@@ -58,14 +59,15 @@ backend/
       shutdown.ts               # createShutdown(): close server, then pool, then exit; forced exit after 10 s
       AppError.ts               # Error + statusCode
     types/                      # hand-written interfaces per domain, express.d.ts adds req.admin
-    constants/appointment.constants.ts  # ALLOWED_APPOINTMENT_STATUSES
-    db/migrations/              # 0001_initial (the original schema), 0002_constraints, 0003_patient_identity; index.ts = the ordered list
+    constants/appointment.constants.ts  # ALLOWED_APPOINTMENT_STATUSES, APPOINTMENT_FIELDS (+ column strings), AUDIT_ACTIONS
+    db/migrations/              # 0001_initial (the original schema), 0002_constraints, 0003_patient_identity, 0004_admin_audit_log; index.ts = the ordered list
     db/migrator.ts              # runMigrations(client): advisory lock, one transaction each, checksums in schema_migrations
     db/migrate.ts               # CLI: npm run db:migrate / db:reset (dist/db/migrate.js in production)
     test/globalSetup.ts         # DB tests: create harmonysmiles_test if needed, rebuild it from the migrations (refuses non-*_test names)
     test/helpers.ts             # setNow() (frozen clinic time), bookingBody(), adminAuth(), createTestAdmin() (the admin adminAuth's token belongs to), resetTables()
     app.test.ts, utils/*.test.ts, middlewares/validators/validators.test.ts   # fast tests
     routes/public.routes.db.test.ts, routes/admin.routes.db.test.ts           # DB tests through the real routes
+    routes/audit.routes.db.test.ts                                            # audit log rows, export, GET /admin/audit-log
     db/migrator.db.test.ts, db/schema.db.test.ts, db/migrations/migrations.test.ts  # migrator safety, constraints, list order
     config/db.db.test.ts                                                       # withTransaction when the connection dies
 frontend/
@@ -107,8 +109,10 @@ Base path `/api`. ✔ = needs `Authorization: Bearer <token>`.
 | DELETE | `/admin/appointments/:id` | ✔ | same | Hard delete. |
 | GET | `/admin/patients?search=` | ✔ | `listPatientsSchema` | Patients in registration order (`ORDER BY id`), `age` instead of `birth_year`, search over name, phone and MRN. |
 | GET | `/admin/patients/:id` | ✔ | `patientIdParamSchema` | `{ patient, upcomingAppointments, pastAppointments }`. |
+| GET | `/admin/patients/:id/export` | ✔ | `patientIdParamSchema` | `{ exported_at, patient, appointments }`: the patient as stored (`birth_year`, not `age`) and every appointment, for a data-access request. Logged as `patient.export`. 404 (nothing logged) for an unknown id. |
+| GET | `/admin/audit-log?patient_id=&appointment_id=&limit=` | ✔ | `listAuditLogSchema` | `admin_audit_log`, newest first. `limit` 1–500, default 100. |
 
-The status actions follow `STATUS_TRANSITIONS` in `appointment.service.ts` (one table: target status, allowed `from` statuses, time rule). `changeAppointmentStatus()` first runs the end-of-day sweep (so the answer never depends on an earlier read), then applies the table inside one `UPDATE … WHERE id = $1 AND status = ANY($3) [AND time rule] RETURNING *`; when no row matches, it reads the row only to answer 404 (no such id) or 409 (with the reason). **Cancelled is final.** The dashboard disables the same options, as UX only. Admin responses name their columns (`APPOINTMENT_FIELDS` in `appointment.service.ts`), never `*`, so a new column is only sent once someone adds it there.
+The status actions follow `STATUS_TRANSITIONS` in `appointment.service.ts` (one table: target status, allowed `from` statuses, time rule). `changeAppointmentStatus()` first runs the end-of-day sweep (so the answer never depends on an earlier read), then applies the table inside one `UPDATE … WHERE id = $1 AND status = ANY($3) [AND time rule] RETURNING *`; when no row matches, it reads the row only to answer 404 (no such id) or 409 (with the reason). **Cancelled is final.** Every successful status change and delete writes an `admin_audit_log` row in the same statement; a refused one (404/409) writes nothing. The dashboard disables the same options, as UX only. Admin responses name their columns (`APPOINTMENT_FIELDS` in `appointment.service.ts`), never `*`, so a new column is only sent once someone adds it there.
 
 ## 5. Database (`backend/src/db/migrations/`)
 
@@ -118,6 +122,7 @@ The schema is the sum of the migrations, applied in order by `runMigrations` and
 |---|---|---|
 | `admins` | id, username (unique), password_hash (bcrypt), created_at, updated_at | Created only by `seed.ts`. |
 | `patients` | id, medical_record_number (unique), first_name, last_name, phone, birth_year, gender (`Male`/`Female`), email?, created_at, updated_at | **`unique_patient_identity`** on (phone, lower(first_name), lower(last_name), birth_year): one phone can hold a whole family, but the same person only once. CHECKs: phone `^\+[0-9]{10,15}$`, birth_year 1900–2100, names not blank, email not `''`. |
+| `admin_audit_log` | id, admin_id, admin_username (copied), action, appointment_id?, patient_id?, from_status?, to_status?, created_at | **No foreign keys**: history outlives the admin, appointment or patient it mentions. CHECKs: `check_audit_action` (the six `AUDIT_ACTIONS`), `check_audit_target` (appointment actions name the appointment and patient, an export the patient). **Append-only**: a trigger makes `UPDATE`/`DELETE` raise `P0001` (`TRUNCATE`, used by the tests, doesn't fire row triggers). |
 | `appointments` | id, patient_id → patients (**ON DELETE RESTRICT**), appointment_date `DATE`, appointment_time `TIME`, visit_reason? (max 255), notes?, status (Pending, Confirmed, Completed, Cancelled, NoShow; default Pending, NOT NULL), created_at, updated_at | CHECK `check_appointment_slot`: time 10:00–17:30 on :00 or :30. |
 
 All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `set_updated_at()` trigger on every UPDATE (the services don't touch it).
@@ -144,6 +149,7 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 | After an appointment's **day** has ended: Confirmed → NoShow, Pending → Cancelled (Q2). Applied lazily before each admin read and each status change (no cron), so a patient in the chair is never flagged | `closeFinishedDays` |
 | Allowed status changes, incl. "complete/no-show only once started" and "confirm only while the day lasts" | `STATUS_TRANSITIONS` |
 | Age = clinic's current year − `birth_year`, computed per query and never stored | `patient.service.ts` |
+| Every admin status change, delete and patient export is logged (who, what, from/to status, when), atomically with the change itself | `changeAppointmentStatus`, `deleteAppointmentService` (one statement each, data-modifying CTE), `exportPatientService` (transaction) |
 | Patient profile split by date **and** time: past = the start time has arrived | `listAppointmentsByPatientIdService` (`hasAppointmentDateTimePassed`) |
 
 **Clinic time.** `getClinicNow()` returns a `Date` whose *local* fields equal the current Zurich wall-clock time (made with `toLocaleString` and parsed back). Compare it only with dates built from local fields (`new Date(y, m-1, d)`). The trick can misread during the *server's own* DST change; Render runs in UTC, so it isn't affected.
@@ -151,7 +157,7 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 ## 7. Frontend ↔ API
 
 - `bookappointment.js` loads `GET /available-slots` whenever the date changes, then sends `POST /appointments` with only the fields the schema accepts. Phone: `buildFullPhone()` mirrors `normalizePhone()` (spaces, dashes and `(0)` allowed; a number typed with `+` or `00` is taken as is, otherwise the country-code `<select>` from `countryCodes.js` goes in front). The date window is computed in **clinic time** (`Intl.DateTimeFormat` with `Europe/Zurich`), never with `toISOString()` (UTC). Its client-side checks (names ≥ 3 chars, phone `+` and 10–15 digits, weekday, today up to the same day next month) mirror the API and are UX only.
-- `page/admin/`: `login.js` stores the JWT in `localStorage`. `admin-api.js` adds the Bearer header and redirects to login on 401; its `getToken()` drops a token whose `exp` has passed (read without verifying: only the API verifies), so an expired token never bounces between login and dashboard. `admin-common.js` holds the token guard, `escapeHtml()` and logout. The dashboard defaults to the **Upcoming** filter, and changing Status resets the Time filter to All. Row actions are a `<select>`, with options disabled by the current status.
+- `page/admin/`: `login.js` stores the JWT in `localStorage`. `admin-api.js` adds the Bearer header and redirects to login on 401; its `getToken()` drops a token whose `exp` has passed (read without verifying: only the API verifies), so an expired token never bounces between login and dashboard. `admin-common.js` holds the token guard, `escapeHtml()` and logout. The dashboard defaults to the **Upcoming** filter, and changing Status resets the Time filter to All. Row actions are a `<select>`, with options disabled by the current status. The patient profile's **Export data** button downloads `GET …/export` as `patient-<MRN>-export.json`.
 - `API_BASE_URL` is hard-coded twice (`admin-api.js`, `bookappointment.js`) to `https://harmonysmiles.onrender.com/api`. Renaming the Render service means changing both.
 - Every "Book an Appointment" nav link points to `bookappointment.html`. `contactus.html` is a non-functional form. `frontend/README.md`'s file list is stale; trust `git ls-files`.
 
@@ -160,7 +166,7 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 | Suite | Files | Needs | What it covers |
 |---|---|---|---|
 | `npm test` | `src/**/*.test.ts` | nothing | slots, clinic time, zod schemas, config, HTTP answers that never reach a service (validation, auth, bad JSON, health, security headers, CORS, rate limits incl. proxy IPs, the client IP in the request log) |
-| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient identity (Q1: family on one phone, case-insensitive names, normalized phones, email update), the clinic-year MRN, the trimmed booking response, the 2-booking cap (incl. family and a lock-proven race test), login, admin sessions (a deleted admin's token is refused, 8-hour expiry, a validly signed token with a bad payload), admin list/delete, every status-transition rule (incl. 404 vs 409), the end-of-day sweep (Q2, also before a status change), the exact fields of admin responses, `withTransaction` on a dead connection (no crash, no listener left behind), patient profile split by time, patient order, the migrator (re-run, edited/deleted/failing migrations), every DB constraint |
+| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient identity (Q1: family on one phone, case-insensitive names, normalized phones, email update), the clinic-year MRN, the trimmed booking response, the 2-booking cap (incl. family and a lock-proven race test), login, admin sessions (a deleted admin's token is refused, 8-hour expiry, a validly signed token with a bad payload), admin list/delete, every status-transition rule (incl. 404 vs 409), the end-of-day sweep (Q2, also before a status change), the exact fields of admin responses, the audit log (a row per change/delete/export, none for a refused one, survives the admin, append-only, its CHECKs, the list endpoint), the patient export, `withTransaction` on a dead connection (no crash, no listener left behind), patient profile split by time, patient order, the migrator (re-run, edited/deleted/failing migrations), every DB constraint |
 
 - Time is frozen with `setNow(isoUtc)`, which fakes `Date` only. The default is `MONDAY_9AM_ZURICH` (Mon 2 March 2026, 09:00 Zurich).
 - Known audit bugs are `it.fails('B…: <correct behavior>')`. They pass while the bug exists; after the fix, turn them into `it`. Currently: none.

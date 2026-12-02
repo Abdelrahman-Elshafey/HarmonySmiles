@@ -79,6 +79,28 @@ describe('schema constraints (database)', () => {
     expect(await errorCode(insertPatient({ ...mrn(3), first_name: 'ANNA', last_name: 'meier' }))).toBe('23505');
   });
 
+  it('S6: the audit log is append-only: rows can be added, never changed or deleted', async () => {
+    await query(`INSERT INTO admin_audit_log (admin_id, admin_username, action, patient_id) VALUES (1, 'tester', 'patient.export', 1)`);
+
+    // P0001 = raise_exception: the trigger's own error.
+    expect(await errorCode(query(`UPDATE admin_audit_log SET admin_username = 'someone else'`))).toBe('P0001');
+    expect(await errorCode(query('DELETE FROM admin_audit_log'))).toBe('P0001');
+    expect((await query('SELECT count(*)::int AS n FROM admin_audit_log')).rows[0]).toEqual({ n: 1 });
+  });
+
+  it('S6: the audit log accepts only known actions, each with its target', async () => {
+    const log = (action: string, appointmentId: number | null, patientId: number | null) =>
+      query(
+        `INSERT INTO admin_audit_log (admin_id, admin_username, action, appointment_id, patient_id) VALUES (1, 'tester', $1, $2, $3)`,
+        [action, appointmentId, patientId],
+      );
+
+    expect(await errorCode(log('appointment.confirm', 1, 1))).toBeUndefined();
+    expect(await errorCode(log('appointment.hack', 1, 1))).toBe('23514');
+    expect(await errorCode(log('appointment.cancel', null, 1))).toBe('23514'); // which appointment?
+    expect(await errorCode(log('patient.export', null, null))).toBe('23514'); // which patient?
+  });
+
   it('B15: updated_at is set by the database on every update', async () => {
     const { rows } = await insertPatient();
     // Even an UPDATE that tries to set an old updated_at gets now() from the trigger.

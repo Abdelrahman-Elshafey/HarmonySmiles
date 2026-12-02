@@ -8,6 +8,8 @@ import type {
   CreateAppointmentDTO,
 } from '../types/appointment.types.js';
 import { AppError } from '../utils/AppError.js';
+import { APPOINTMENT_COLUMNS, APPOINTMENT_COLUMNS_A } from '../constants/appointment.constants.js';
+import type { AdminActor } from '../types/audit.types.js';
 import { generateAvailableSlots } from '../utils/generateSlots.js';
 import {
   DateRangePreset,
@@ -17,14 +19,6 @@ import {
   getClinicTodayISODate,
   hasAppointmentDateTimePassed,
 } from '../utils/clinicTime.js';
-
-// S11 (standing rule 4): name the columns sent to the dashboard instead of `*`, so a column added
-// later (an internal flag, an audit field) can't leak into responses without anyone deciding it.
-const APPOINTMENT_FIELDS = [
-  'id', 'patient_id', 'appointment_date', 'appointment_time', 'visit_reason', 'notes', 'status', 'created_at', 'updated_at',
-];
-const APPOINTMENT_COLUMNS = APPOINTMENT_FIELDS.join(', ');
-const APPOINTMENT_COLUMNS_A = APPOINTMENT_FIELDS.map((field) => `a.${field}`).join(', ');
 
 // Who a booking belongs to (Q1): same phone + first name + last name + birth year = the same patient
 // (names compared case-insensitively), otherwise a new patient. One statement does both cases:
@@ -263,29 +257,48 @@ export const STATUS_TRANSITIONS: Record<StatusAction, Transition> = {
 /**
  * Changes the status in ONE statement: the rules are part of the UPDATE's WHERE, so nothing can
  * change between checking and writing (B7: the old code did SELECT, then a JS check, then UPDATE).
+ * The same statement writes the audit log row (S6), so a change can't happen without its record.
  * Only when no row matched do we look at the row, to tell 404 (no such id) from 409 (rule broken).
  */
-export const changeAppointmentStatus = async (id: number, action: StatusAction): Promise<Appointment> => {
+export const changeAppointmentStatus = async (
+  id: number,
+  action: StatusAction,
+  actor: AdminActor
+): Promise<Appointment> => {
   // B18: apply Q2 first, so the answer doesn't depend on whether someone loaded the dashboard before.
   await closeFinishedDays();
 
   const rule = STATUS_TRANSITIONS[action];
   const { date, time } = getClinicNowDateTime();
 
-  const params: unknown[] = [id, rule.to, rule.from];
+  const params: unknown[] = [id, rule.to, rule.from, actor.adminId, actor.username, `appointment.${action}`];
   let timeCondition = '';
   if (rule.when === 'started') {
     params.push(date, time);
-    timeCondition = 'AND (appointment_date < $4 OR (appointment_date = $4 AND appointment_time <= $5))';
+    timeCondition = 'AND (a.appointment_date < $7 OR (a.appointment_date = $7 AND a.appointment_time <= $8))';
   } else if (rule.when === 'dayNotOver') {
     params.push(date);
-    timeCondition = 'AND appointment_date >= $4';
+    timeCondition = 'AND a.appointment_date >= $7';
   }
 
+  // A data-modifying CTE: each step can use the rows the step before returned, and the whole
+  // statement is atomic, so the UPDATE and its log row both happen or neither does.
+  // - previous: FOR UPDATE locks the row and reads its latest status (the log's from_status).
+  // - updated: the rule-checked UPDATE; no row when a rule is broken, so nothing gets logged.
+  // - logged: the audit row, written from whatever `updated` returned (zero or one row).
   const result = await query<Appointment>(
-    `UPDATE appointments SET status = $2
-     WHERE id = $1 AND status = ANY($3::text[]) ${timeCondition}
-     RETURNING ${APPOINTMENT_COLUMNS}`, // updated_at: DB trigger
+    `WITH previous AS (
+       SELECT id, status FROM appointments WHERE id = $1 FOR UPDATE
+     ), updated AS (
+       UPDATE appointments a SET status = $2
+       FROM previous
+       WHERE a.id = previous.id AND a.status = ANY($3::text[]) ${timeCondition}
+       RETURNING ${APPOINTMENT_COLUMNS_A}, previous.status AS from_status
+     ), logged AS (
+       INSERT INTO admin_audit_log (admin_id, admin_username, action, appointment_id, patient_id, from_status, to_status)
+       SELECT $4::int, $5::text, $6::text, id, patient_id, from_status, status FROM updated
+     )
+     SELECT ${APPOINTMENT_COLUMNS} FROM updated`, // updated_at: DB trigger
     params
   );
   const [updated] = result.rows;
@@ -305,8 +318,18 @@ export const changeAppointmentStatus = async (id: number, action: StatusAction):
   throw new AppError(`Cannot ${rule.verb} an appointment whose day has already passed`, 409);
 };
 
-export const deleteAppointmentService = async (id: number): Promise<void> => {
-  const result = await query('DELETE FROM appointments WHERE id = $1 RETURNING id', [id]);
+// The DELETE and its audit row in one statement. The log keeps the ids and the last status,
+// not the patient's name: the record that a deletion happened survives the appointment.
+export const deleteAppointmentService = async (id: number, actor: AdminActor): Promise<void> => {
+  const result = await query(
+    `WITH deleted AS (
+       DELETE FROM appointments WHERE id = $1 RETURNING id, patient_id, status
+     )
+     INSERT INTO admin_audit_log (admin_id, admin_username, action, appointment_id, patient_id, from_status)
+     SELECT $2::int, $3::text, 'appointment.delete', id, patient_id, status FROM deleted
+     RETURNING appointment_id`,
+    [id, actor.adminId, actor.username]
+  );
 
   if (result.rows.length === 0) {
     throw new AppError('Appointment not found', 404);

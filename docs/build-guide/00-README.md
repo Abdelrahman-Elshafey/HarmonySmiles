@@ -57,6 +57,7 @@ Read them in order — each one assumes you've done the previous ones.
 | [19](19-abuse-protection.md) | Abuse Protection | Rate limits and the proxy IP problem, a per-phone booking cap made race-safe with an advisory lock (and a test that proves it), CORS, security headers, and an app factory |
 | [20](20-admin-auth.md) | Admin Auth | Why a JWT can't be logged out, an 8-hour token, checking on every request that the admin still exists, and validating the token's payload |
 | [21](21-qa-review-fixes.md) | QA Review Fixes | `toISOString()` and calendar dates, a lazy rule that must run before writes too, a failing `ROLLBACK`, the client IP in logs, naming columns, and docs that drift |
+| [22](22-audit-log-and-export.md) | Audit Log and Patient Export | An append-only table enforced by a trigger, why a log has no foreign keys, data-modifying CTEs (change + log in one statement), `FOR UPDATE`, and the patient's right of access |
 
 ## A note on "why," repeated throughout
 

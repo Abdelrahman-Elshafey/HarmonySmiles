@@ -11,6 +11,11 @@ export interface Patient {
   updated_at: Date;
 }
 
+/** A patients row as stored (the export): birth_year, where the dashboard's Patient shows age. */
+export interface PatientRecord extends Omit<Patient, 'age'> {
+  birth_year: number;
+}
+
 export interface CreatePatientDTO {
   first_name: string;
   last_name: string;

@@ -10,6 +10,8 @@ import {
   deleteAppointment,
   listPatients,
   getPatientProfile,
+  exportPatientData,
+  listAuditLog,
 } from '../controllers/admin.controller.js';
 import { validate } from '../middlewares/validate.middleware.js';
 import { loginSchema } from '../middlewares/validators/login.validator.js';
@@ -18,6 +20,7 @@ import {
   appointmentIdParamSchema,
   listPatientsSchema,
   patientIdParamSchema,
+  listAuditLogSchema,
 } from '../middlewares/validators/admin.validator.js';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
 import { MINUTE, limitRequests } from '../middlewares/rateLimit.middleware.js';
@@ -49,6 +52,8 @@ export const createAdminRouter = (): Router => {
   router.delete('/appointments/:id', validate(appointmentIdParamSchema), deleteAppointment);
   router.get('/patients', validate(listPatientsSchema), listPatients);
   router.get('/patients/:id', validate(patientIdParamSchema), getPatientProfile);
+  router.get('/patients/:id/export', validate(patientIdParamSchema), exportPatientData);
+  router.get('/audit-log', validate(listAuditLogSchema), listAuditLog);
 
   return router;
 };
