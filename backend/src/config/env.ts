@@ -1,0 +1,44 @@
+import { existsSync } from 'node:fs';
+import { z } from 'zod';
+
+// Locally, read backend/.env if it exists (Node's built-in loader, no library needed). Variables
+// already set in the shell win over the file. Tests never read .env: their config sets everything.
+if (process.env.NODE_ENV !== 'test' && existsSync('.env')) process.loadEnvFile('.env');
+
+/**
+ * Every setting the API needs, validated once at startup. If something is missing or malformed,
+ * the server refuses to start and says exactly what, instead of failing later inside a request.
+ * This is the only file that reads process.env.
+ */
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(3000), // env values are strings: "3000" -> 3000
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+
+  DB_HOST: z.string().min(1, 'DB_HOST is required'),
+  DB_PORT: z.coerce.number().int().positive().default(5432),
+  DB_USER: z.string().min(1, 'DB_USER is required'),
+  DB_PASSWORD: z.string().min(1, 'DB_PASSWORD is required'),
+  DB_NAME: z.string().min(1, 'DB_NAME is required'),
+  // Managed Postgres (e.g. Render) needs TLS; the local Docker DB has no certificate.
+  DB_SSL: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+
+  // SECURITY: anyone who knows the secret can sign admin tokens. 32+ characters, e.g. `openssl rand -hex 32`.
+  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters (e.g. openssl rand -hex 32)'),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+/** Validates an environment object. Exported so tests can check the rules without touching process.env. */
+export const parseEnv = (env: NodeJS.ProcessEnv) => envSchema.safeParse(env);
+
+const parsed = parseEnv(process.env);
+
+if (!parsed.success) {
+  // z.prettifyError lists every problem at once, e.g. "✖ JWT_SECRET must be at least 32 characters"
+  console.error(`Invalid configuration (see backend/.env.example):\n${z.prettifyError(parsed.error)}`);
+  process.exit(1);
+}
+
+export const env: Env = parsed.data;
+export const isProduction = env.NODE_ENV === 'production';

@@ -7,6 +7,7 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     exclude: [...configDefaults.exclude, 'src/**/*.db.test.ts'],
     env: {
+      NODE_ENV: 'test',
       JWT_SECRET: 'test-secret-only-used-by-the-test-suite',
       // Port 1 refuses connections at once: if a "fast" test ever touches the DB by mistake,
       // it fails loudly instead of quietly reading or writing your local database.

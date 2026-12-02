@@ -21,7 +21,7 @@ A **free Render Postgres expires 30 days after it is created**. After a 14-day g
 - **Health Check Path**: `/health`.
 
 ## 3. Backend env vars (Render → Web Service → Environment)
-`.env` never reaches Render, so add each var by hand: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSL=true` (required for managed Postgres; local dev doesn't need it, so it's easy to forget) and `JWT_SECRET` (if it's missing, the service crash-loops at import).
+`.env` never reaches Render, so add each var by hand: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSL=true` (required for managed Postgres; local dev doesn't need it, so it's easy to forget), `JWT_SECRET` (32+ characters), and `NODE_ENV=production` (JSON logs). A missing or invalid var stops the server at startup, and the log lists each problem (`config/env.ts`).
 **Don't set `PORT`**: Render injects its own, and `server.ts` reads it.
 
 ## 4. Failure modes already seen
@@ -35,11 +35,11 @@ A **free Render Postgres expires 30 days after it is created**. After a 14-day g
 | Every frontend request fails after renaming the service | `API_BASE_URL` in both frontend JS files still points to the old name. |
 
 ## 5. Seeding the production admin
-Render doesn't run `seed.ts`. Run it from your machine, pointed at the production DB's **External** hostname (the Internal one only resolves inside Render), with one-off variables for this PowerShell session only, so `.env` stays untouched (dotenv never overrides a variable that is already set):
+Render doesn't run `seed.ts`. Run it from your machine, pointed at the production DB's **External** hostname (the Internal one only resolves inside Render), with one-off variables for this PowerShell session only, so `.env` stays untouched (Node's `process.loadEnvFile` never overrides a variable that is already set):
 ```powershell
 cd backend
 $env:DB_HOST="<external host>"; $env:DB_USER="..."; $env:DB_PASSWORD="..."; $env:DB_NAME="..."; $env:DB_PORT="5432"; $env:DB_SSL="true"
-$env:ADMIN_USERNAME="..."; $env:ADMIN_PASSWORD="..."
+$env:ADMIN_USERNAME="..."; $env:ADMIN_PASSWORD="..."   # 12+ characters
 npm run seed
 ```
 Close the terminal afterwards so the secrets don't stay in that session.

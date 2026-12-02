@@ -1,6 +1,6 @@
 # Code Audit — HarmonySmiles (backend + database)
 
-> First pass: 2026-12-02, commit `6b120bb` (branch `dev`). Stage 0 notes: R7 and T3 fixed on `stage-00-docs`. Stage 1: S2, D7, T1, T2, T4 fixed on `stage-01-tooling`. Open bugs B1–B4, B6 and B14 now have `it.fails` tests that describe the correct behavior. Scope: `backend/` and `database/` only. The frontend gets its own pass later.
+> First pass: 2026-12-02, commit `6b120bb` (branch `dev`). Stage 0 notes: R7 and T3 fixed on `stage-00-docs`. Stage 1: S2, D7, T1, T2, T4 fixed on `stage-01-tooling`. Open bugs B1–B4, B6 and B14 now have `it.fails` tests that describe the correct behavior. Stage 2: R1, R2, R4, R5, R6, B14, S9 fixed on `stage-02-config` (B14's test turned into a normal one). Scope: `backend/` and `database/` only. The frontend gets its own pass later.
 > Each item has an ID so plans and commits can reference it ("fixes B2"). [MASTER_PLAN.md](MASTER_PLAN.md) assigns every item to a stage.
 > Status: `[ ]` open · `[~]` partly done (see note) · `[x]` done · `[—]` won't fix (owner decision). Update this file when you fix something.
 > Severity: **H** = user-visible bug or security/data risk · **M** = wrong behavior in edge cases or a rule violation · **L** = cleanliness.
@@ -24,7 +24,7 @@
 | B11 | L | [ ] | MRN in the patients `INSERT` | The year comes from the DB's `now()`, which is UTC on Render, so patients registered between 00:00 and 01:00 Zurich time on 1 January get last year's prefix. Every booking by a *returning* patient also burns a sequence value, which leaves gaps in the MRNs. | Pass the clinic year as a parameter. Gaps are cosmetic and can stay. |
 | B12 | L | [ ] | `listAppointmentsByPatientIdService` | The upcoming/past split looks at the date only, so at 15:00 today's 09:00 appointment still shows as "upcoming". | Split by date and time (`hasAppointmentDateTimePassed`). |
 | B13 | L | [ ] | `createAppointmentService` 409 | "failed to book the appointment try again later." is misleading: the slot was just taken, and trying again later fails the same way. | "This time was just booked by someone else. Please pick another slot." |
-| B14 | L | [ ] | `error.middleware.ts`, `app.ts` | A body that is too large (413) or has an unsupported charset (415) becomes a 500. Unknown routes get Express's HTML "Cannot GET" page instead of JSON. | Respect `err.status` for body-parser errors, and add a JSON 404 handler before the error middleware. |
+| B14 | L | [x] | `error.middleware.ts`, `app.ts` | A body that is too large (413) or has an unsupported charset (415) becomes a 500. Unknown routes get Express's HTML "Cannot GET" page instead of JSON. | Respect `err.status` for body-parser errors, and add a JSON 404 handler before the error middleware. |
 | B15 | M | [ ] | `schema.sql` | `appointments.status` is nullable, and a `CHECK` *passes* on NULL. `created_at`/`updated_at` are nullable everywhere. `patients.updated_at` is never updated. An empty `email: ""` is stored as `''`, not NULL. | `NOT NULL` with defaults and an `updated_at` trigger (migration, Stage 3). Normalize `""` to `null` in the validator. |
 | B16 | L | [ ] | `schema.sql` | It can't be re-run: the tables use `IF NOT EXISTS` but the indexes don't, so a second run fails halfway. | This goes away with migrations (R3). |
 
@@ -40,19 +40,19 @@
 | S6 | M | [ ] | operations / DB | Patient data includes health-related text (`visit_reason`, `notes`), which counts as *sensitive* personal data under Swiss nFADP. The free Render Postgres is time-limited, so the data is deleted. No backups are described. There is no way to delete or export one patient's data on request, and no record of which admin changed what. | No real patients yet (Q5). Move off the expiring free DB (Stage 0b, Q6), then before launch: backups, a patient delete/export path, and an admin audit log (Stage 8). |
 | S7 | L | [ ] | `createAppointmentService` `RETURNING *` | The public booking response returns the whole row, including the internal sequential `patient_id`, which reveals how many patients the clinic has. | Return only what the confirmation screen shows. |
 | S8 | L | [ ] | `app.ts` | No security headers. This is low risk for a JSON API, but cheap to fix. | `helmet()`. |
-| S9 | L | [ ] | `jwt.ts`, `seed.ts` | `JWT_SECRET` is only checked for presence, not length. `seed.ts` accepts any admin password, and bcrypt silently ignores everything after 72 bytes. | Minimum lengths in `config.ts` (R2) and in the seed script. |
+| S9 | L | [x] | `jwt.ts`, `seed.ts` | `JWT_SECRET` is only checked for presence, not length. `seed.ts` accepts any admin password, and bcrypt silently ignores everything after 72 bytes. | Minimum lengths in `config.ts` (R2) and in the seed script. |
 | S10 | L | [ ] | `listAppointmentsService`, `listPatientsService` | `%` and `_` in `search` aren't escaped for `ILIKE`. This is admin-only and harmless (only odd matches). | Escape them, or leave it and note it here. |
 
 ## R — Reliability & operations
 
 | ID | Sev | Status | Where | Problem | Suggested fix |
 |---|---|---|---|---|---|
-| R1 | M | [ ] | `db.ts` `pool.on('error')` | `process.exit(1)` on any error from an idle connection. A DB restart, Render maintenance or a network blip kills the whole API. | Log it. The pool discards the broken client and opens a new one. |
-| R2 | M | [ ] | `db.ts`, `jwt.ts`, `server.ts` | Env vars aren't validated at startup (only `JWT_SECRET` is). A missing `DB_*` var only fails at the first query, in production, as a 500. `dotenv` is loaded in two places. | A `config.ts` that parses `process.env` with zod once at startup and crashes with a clear message (UrConnection pattern). |
+| R1 | M | [x] | `db.ts` `pool.on('error')` | `process.exit(1)` on any error from an idle connection. A DB restart, Render maintenance or a network blip kills the whole API. | Log it. The pool discards the broken client and opens a new one. |
+| R2 | M | [x] | `db.ts`, `jwt.ts`, `server.ts` | Env vars aren't validated at startup (only `JWT_SECRET` is). A missing `DB_*` var only fails at the first query, in production, as a 500. `dotenv` is loaded in two places. | A `config.ts` that parses `process.env` with zod once at startup and crashes with a clear message (UrConnection pattern). |
 | R3 | M | [ ] | `database/schema.sql` | There are no migrations. The schema is applied by hand, and nothing records which version the production DB has, so the schema fixes in this audit (B1, B15) have no safe way to roll out. | Numbered SQL migrations plus a `migrate` script and a `schema_migrations` table. The baseline is the current schema, marked as already applied on production. |
-| R4 | L | [ ] | `app.ts` `/health` | It doesn't touch the DB, so Render sees "healthy" while Postgres is down. | `/health` stays as a cheap liveness check. Add `/health/db` (`SELECT 1`) for readiness. |
-| R5 | L | [ ] | `server.ts` | No graceful shutdown. Render sends `SIGTERM` on every deploy, which cuts in-flight requests and leaves the pool open. | On `SIGTERM`: `server.close()`, then `pool.end()`. |
-| R6 | L | [ ] | everywhere | Logging is only `console.*`: no request log and no request id. `'Connected to the database'` prints for every new pool connection. | `pino` + `pino-http` (UrConnection uses the same). |
+| R4 | L | [x] | `app.ts` `/health` | It doesn't touch the DB, so Render sees "healthy" while Postgres is down. | `/health` stays as a cheap liveness check. Add `/health/db` (`SELECT 1`) for readiness. |
+| R5 | L | [x] | `server.ts` | No graceful shutdown. Render sends `SIGTERM` on every deploy, which cuts in-flight requests and leaves the pool open. | On `SIGTERM`: `server.close()`, then `pool.end()`. |
+| R6 | L | [x] | everywhere | Logging is only `console.*`: no request log and no request id. `'Connected to the database'` prints for every new pool connection. | `pino` + `pino-http` (UrConnection uses the same). |
 | R7 | M | [x] | `backend/dist/` | Committed to git and **already stale**: `dist/utils/generateMRN.js` exists, but its source was deleted. Render runs `npm install && npm run build` on every deploy, so the committed copy is never used and only misleads. | `git rm -r backend/dist`, and add `dist/` to `.gitignore`. |
 
 ## D — Duplication & dead code

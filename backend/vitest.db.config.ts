@@ -23,6 +23,6 @@ export default defineConfig({
     include: ['src/**/*.db.test.ts'],
     globalSetup: ['src/test/globalSetup.ts'],
     fileParallelism: false, // every file shares one database: run them one at a time
-    env: { ...testDb, JWT_SECRET: 'test-secret-only-used-by-the-test-suite' },
+    env: { ...testDb, NODE_ENV: 'test', JWT_SECRET: 'test-secret-only-used-by-the-test-suite' },
   },
 });

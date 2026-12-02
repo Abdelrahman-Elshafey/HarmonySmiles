@@ -6,6 +6,7 @@ Every query this backend ever runs goes through exactly one file: `src/config/db
 
 ```ts
 import pg, { PoolClient, QueryResultRow } from 'pg';
+// (Part 15 replaces these two dotenv lines and the process.env reads below with the validated `env` from config/env.ts.)
 import dotenv from 'dotenv';
 
 dotenv.config();

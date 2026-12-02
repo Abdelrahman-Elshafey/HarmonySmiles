@@ -2,7 +2,28 @@ import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
 import { AppError } from '../utils/AppError.js';
 
-export const errorMiddleware = (error: unknown, _req: Request, res: Response, _next: NextFunction): void => {
+// Errors thrown by express.json() (via the http-errors package) carry their own HTTP status.
+interface HttpClientError {
+  status: number;
+  expose: boolean;
+  type?: string;
+}
+
+const isHttpClientError = (error: unknown): error is Error & HttpClientError =>
+  error instanceof Error &&
+  'status' in error &&
+  typeof error.status === 'number' &&
+  error.status >= 400 &&
+  error.status < 500 &&
+  'expose' in error &&
+  error.expose === true;
+
+/** Any request that matched no route ends here: a JSON 404 instead of Express's HTML page. */
+export const notFoundMiddleware = (req: Request, _res: Response, next: NextFunction): void => {
+  next(new AppError(`No route for ${req.method} ${req.path}`, 404));
+};
+
+export const errorMiddleware = (error: unknown, req: Request, res: Response, _next: NextFunction): void => {
   if (error instanceof ZodError) {
     res.status(400).json({
       success: false,
@@ -17,12 +38,15 @@ export const errorMiddleware = (error: unknown, _req: Request, res: Response, _n
     return;
   }
 
-  // express.json() throws this on malformed request bodies — a client error, not a server one.
-  if (error instanceof SyntaxError && 'status' in error && error.status === 400) {
-    res.status(400).json({ success: false, message: 'Invalid JSON body' });
+  // Body-parser errors are the client's fault: bad JSON (400), body too large (413), unsupported
+  // charset (415)... Keep their status instead of turning them into a 500.
+  if (isHttpClientError(error)) {
+    const message = error.type === 'entity.parse.failed' ? 'Invalid JSON body' : error.message;
+    res.status(error.status).json({ success: false, message });
     return;
   }
 
-  console.error(error);
+  // Unexpected: log everything server-side (with the request id), send nothing internal to the client.
+  req.log.error({ err: error }, 'unhandled error');
   res.status(500).json({ success: false, message: 'Internal server error' });
 };
