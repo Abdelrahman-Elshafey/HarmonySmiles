@@ -56,7 +56,7 @@
 - `.github/workflows/ci.yml`.
 
 ### Stage 2: Config and reliability (`stage-02-config`). Fixes R1, R2, R4, R5, R6, B14, S9
-- `config.ts` (zod) as the only place that reads `process.env`, with one `dotenv` load.
+- `src/config/env.ts` (zod) as the only place that reads `process.env`. `.env` is loaded with Node's `process.loadEnvFile`, so `dotenv` is removed.
 - Pool errors are logged instead of exiting. Graceful shutdown on `SIGTERM`. `/health/db`.
 - pino logging. A JSON 404 handler, and body-parser errors keep their status.
 
@@ -101,7 +101,7 @@
 | 0 Docs and conventions | done (2026-12-02), not pushed yet | Audit, plan, CLAUDE.md, docs/ARCHITECTURE.md, docs/DEPLOYMENT.md, `.agents/rules/`; `dist/` untracked. Dropped Kysely from the plan (the spec says no ORM). |
 | 0b Move to the VPS | – | decided 2026-12-02 |
 | 1 Safety net | done (2026-12-02), on `stage-01-tooling` | `npm audit fix` (zod 4.6.7, body-parser, qs, proxy-addr: 0 vulnerabilities). ESLint 10, Vitest 5 + Supertest, `typecheck` / `test` / `test:db` / `db:*` scripts, `tsconfig.build.json` (tests stay out of `dist/`; declaration files dropped, nothing used them), Docker Postgres on **5434**, CI workflow. 29 fast + 16 DB tests; the known bugs are `it.fails` tests (B1–B4, B6, B14), and they flip when fixed. Tests freeze clinic time and pass in UTC, Los Angeles and Tokyo time zones. npm 11 skips install scripts: bcrypt (prebuilt binaries) and esbuild work anyway. New build-guide Part 14. |
-| 2 Config and reliability | – | |
+| 2 Config and reliability | done (2026-12-02), on `stage-02-config` | `config/env.ts` validates every var at startup and lists every problem (JWT_SECRET ≥ 32 characters; dotenv removed in favor of `process.loadEnvFile`). pino + pino-http: one line per request with an `X-Request-Id`, trimmed serializers (no headers or tokens), pretty in dev, silent in tests, health checks not logged. Pool errors are logged instead of exiting. `/health/db` (503 when the DB is down). `createShutdown()` with a 10 s forced exit; its test caught the timer not being cancelled after a clean exit. JSON 404 + body-parser 4xx kept (B14). `seed.ts`: admin password 12+ characters and at most 72 bytes. 42 fast + 17 DB tests. Build-guide Part 15. |
 | 3 Migrations | – | |
 | 4 Booking correctness | – | |
 | 5 Admin workflow rules | – | |

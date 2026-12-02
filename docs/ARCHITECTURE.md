@@ -32,9 +32,10 @@ backend/
   .env.example                  # local env matching docker-compose.yml
   seed.ts                       # npm run seed: first admin (bcrypt), ON CONFLICT DO NOTHING; not in the build
   src/
-    server.ts                   # loads dotenv, app.listen(PORT, '0.0.0.0')
-    app.ts                      # cors, express.json, GET /health, /api + /api/admin routers, errorMiddleware last
-    config/db.ts                # pg Pool, query(), getClient(), withTransaction(), closePool(), DATE parser override
+    server.ts                   # app.listen(PORT, '0.0.0.0'), graceful shutdown on SIGTERM/SIGINT
+    app.ts                      # pino-http, cors, express.json, /health + /health/db, /api + /api/admin, notFound, errorMiddleware
+    config/env.ts               # the only reader of process.env: loads .env, validates with zod, exits listing every problem
+    config/db.ts                # pg Pool, query(), getClient(), withTransaction(), closePool(), checkDatabase(), DATE parser override
     routes/public.routes.ts     # POST /appointments, GET /available-slots
     routes/admin.routes.ts      # POST /login, then authMiddleware, then every protected admin route
     controllers/                # appointments (public), admin, auth: read validated input, call a service, send JSON
@@ -44,13 +45,15 @@ backend/
       auth.service.ts           # login: bcrypt compare (dummy hash when the user doesn't exist), sign JWT
     middlewares/
       validate.middleware.ts    # validate(schema): parses {body, query, params}, replaces them with parsed output
-      error.middleware.ts       # ZodError→400, AppError→statusCode, bad JSON→400, else 500 (+console.error)
+      error.middleware.ts       # notFoundMiddleware (JSON 404); errorMiddleware: ZodError→400, AppError→statusCode, body-parser 4xx kept (bad JSON 400, too large 413), else 500 + req.log.error
       auth.middleware.ts        # Bearer token → req.admin, or 401
       validators/               # zod schemas: appointment, general (slots), login, admin
     utils/
       clinicTime.ts             # Europe/Zurich "now", closed days, booking window, date-range presets
       generateSlots.ts          # pure: free 30-min slots for a date, given the booked times
       jwt.ts                    # signToken / verifyToken, HS256, 1 day
+      logger.ts                 # pino: JSON in production, pino-pretty in development, silent in tests
+      shutdown.ts               # createShutdown(): close server, then pool, then exit; forced exit after 10 s
       AppError.ts               # Error + statusCode
     types/                      # hand-written interfaces per domain, express.d.ts adds req.admin
     constants/appointment.constants.ts  # ALLOWED_APPOINTMENT_STATUSES
@@ -70,7 +73,7 @@ docs/                           # ARCHITECTURE (this), CODE_AUDIT, MASTER_PLAN, 
 
 ## 3. Request flow
 
-`route` → `validate(schema)` → `controller` → `service` → `db.ts` → Postgres. Any error goes through `next(error)` to `errorMiddleware`.
+`pino-http` (request id + one log line) → `route` → `validate(schema)` → `controller` → `service` → `db.ts` → Postgres. Any error goes through `next(error)` to `errorMiddleware`. A request that matches no route reaches `notFoundMiddleware` (JSON 404).
 
 - **Validation**: `validate(schema)` runs `safeParse({ body, query, params })` and, on success, **replaces** them with the parsed output, so coercions such as `z.coerce.number()` take effect. Express 5 makes `req.query` getter-only, so the middleware swaps it with `Object.defineProperty`; plain assignment throws. Every schema is `.strict()`, so unknown keys are rejected (the booking form therefore leaves out empty optional fields).
 - **Errors**: services throw `AppError(message, status)` for expected failures (404 not found, 409 slot taken or too early). `errorMiddleware` is the only place that sets error statuses. Response: `{ success: false, message, errors? }` (`errors` = per-field zod issues `{ path, message }`).
@@ -84,7 +87,8 @@ Base path `/api`. ✔ = needs `Authorization: Bearer <token>`.
 
 | Method | Path | Auth | Validator | Does |
 |---|---|---|---|---|
-| GET | `/health` (no `/api` prefix) | – | – | `{ status: 'ok' }` for Render's health check. Doesn't touch the DB (R4). |
+| GET | `/health` (no `/api` prefix) | – | – | Liveness: `{ status: 'ok' }`. Doesn't touch the DB, so it's cheap for a platform's health check. Not logged. |
+| GET | `/health/db` | – | – | Readiness: `SELECT 1`, then `{ status: 'ok', db: 'up' }`, or 503 `{ status: 'error', db: 'down' }`. |
 | GET | `/available-slots?date=YYYY-MM-DD` | – | `availableSlotsSchema` | Free 30-min slots (`'HH:MM:SS'[]`). The date must be today up to 1 month ahead. |
 | POST | `/appointments` | – | `createAppointmentSchema` | Book: upsert the patient by phone, then insert the appointment (transaction). 201, or 409 if the slot is taken. |
 | POST | `/admin/login` | – | `loginSchema` | `{ token, admin }`, or 401 with the same message for an unknown user and a wrong password. |
@@ -154,7 +158,9 @@ Today the status actions work from **any** status (B6); only the dashboard disab
 - ESM + `nodenext`: relative imports end in `.js`. Run with `tsx` (dev) or `node dist` (prod), never `ts-node`.
 - `app.ts` builds the app and `server.ts` listens. Keep that split so tests can import `app` without opening a port.
 - `server.ts` binds to `'0.0.0.0'` explicitly. Without it, Render's port probe failed and the deploy timed out after ~15 min while the logs looked fine.
-- `jwt.ts` reads `JWT_SECRET` at import time and throws if it's missing. `server.ts` must load `dotenv/config` before importing `app`.
+- Configuration is validated once, at import of `config/env.ts`, before anything else runs. A missing or short `JWT_SECRET` (or any missing `DB_*`) stops the server at startup with a list of every problem, never later inside a request.
+- An idle DB connection that breaks is logged and replaced by the pool. The API keeps running (it used to `process.exit(1)`).
+- Graceful shutdown: `SIGTERM`/`SIGINT` stops new connections, waits for in-flight requests, closes the pool, and exits. If that takes over 10 s, it exits with 1. (Windows can't deliver SIGTERM to a process, so the logic is covered by `shutdown.test.ts` with fakes; Ctrl+C in `npm run dev` exercises it for real.)
 - `seed.ts` is outside `src/`, so it's never compiled or deployed. `closePool()` exists only so it can exit.
 - Admin login credentials (the `admins` table, created by the seed) are **not** the DB credentials (`DB_USER`). "Invalid username or password" against a working DB means the seed hasn't run against *that* DB.
 - `auth.service` always runs `bcrypt.compare`, against a dummy hash for unknown users, so response timing doesn't reveal which usernames exist.

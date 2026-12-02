@@ -16,6 +16,12 @@ describe('public booking (database)', () => {
   afterEach(() => vi.useRealTimers());
   afterAll(() => closePool());
 
+  it('R4: /health/db answers 200 when the database is reachable', async () => {
+    const res = await request(app).get('/health/db');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok', db: 'up' });
+  });
+
   it('books an appointment: 201, Pending, date stays a plain YYYY-MM-DD string', async () => {
     const res = await book();
 
@@ -69,10 +75,7 @@ describe('public booking (database)', () => {
   });
 
   it.fails('B3: a 300-character visit reason is a 400, not a 500', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {}); // the 500 path logs the DB error
     const res = await book({ visit_reason: 'x'.repeat(300) });
-    vi.mocked(console.error).mockRestore();
-
     expect(res.status).toBe(400);
   });
 });

@@ -24,7 +24,7 @@ The schema is still applied by hand on real DBs: `psql -f database/schema.sql` (
 The package is ESM (`"type": "module"`, `"module": "nodenext"`), so relative imports end in `.js`. Don't add `ts-node`: its ESM loader doesn't resolve `.js` back to `.ts`.
 
 ## Env vars (`backend/.env`, gitignored)
-`PORT`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSL` (`true` for Render/managed Postgres), `JWT_SECRET` (the server throws at import if it's missing). `ADMIN_USERNAME`/`ADMIN_PASSWORD` are only for `npm run seed`. Never print or commit `.env`.
+Template: `backend/.env.example`. **`src/config/env.ts` is the only file that reads `process.env`**: it loads `.env` with Node's built-in `process.loadEnvFile` (no dotenv; shell variables win over the file; tests never read `.env`), validates everything with zod, and exits with a list of every problem if something is wrong. Vars: `NODE_ENV` (development|production|test), `PORT`, `LOG_LEVEL`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL` (`true` for managed Postgres), `JWT_SECRET` (**at least 32 characters**). New settings go into `env.ts`'s schema, then get imported as `env.X`. `ADMIN_USERNAME`/`ADMIN_PASSWORD` (12+ characters, max 72 bytes) are only read by `seed.ts`. Never print or commit `.env`.
 
 ## Direction (decided 2026-12-02)
 The backend and DB are being brought to the standard of the owner's UrConnection project (`d:\urconnection`).
@@ -46,7 +46,8 @@ The owner's goal is also **learning**: explain the *why* of each new concept whi
 - Clinic-local time only via `utils/clinicTime.ts`. Never use `new Date()` "now" or the DB's `now()` for business rules.
 - `appointment_date` is a `'YYYY-MM-DD'` **string** end to end (`db.ts` overrides pg's DATE parser). Never turn it into a JS `Date` for storage or comparison.
 - The booking-conflict guard is the partial unique index `unique_active_appointment`. Catch it by constraint name and return 409.
-- Keep the response shape `{ success, message?, data? }`: the frontend depends on it.
+- Keep the response shape `{ success, message?, data? }`: the frontend depends on it. Unknown routes go to `notFoundMiddleware` (JSON 404).
+- Log with `logger` (`utils/logger.ts`, pino) or `req.log` inside a request, never `console.*` (only CLI scripts such as `seed.ts` print to the console). Every request is logged once, with an id that is also sent back as `X-Request-Id`.
 
 ## Working conventions
 - Base every new branch on **`origin/dev`** (`git fetch origin` first), named `stage-XX-name`, with its PR into `dev`. `main` is production. **Ask the owner before every push, and push only the stage branch itself, never `dev` or `main`.** The owner opens the PR and merges it into `dev`. `gh` isn't installed: after a push, give a prefilled compare link `https://github.com/Abdelrahman-Elshafey/HarmonySmiles/compare/dev...<branch>?expand=1`.

@@ -55,9 +55,26 @@ describe('app (no database)', () => {
     expect(res.status).toBe(400);
   });
 
-  it.fails('B14: unknown routes answer with JSON, like every other error', async () => {
+  it('B14: unknown routes answer with JSON, like every other error', async () => {
     const res = await request(app).get('/api/nope');
     expect(res.status).toBe(404);
+    expect(res.body).toEqual({ success: false, message: 'No route for GET /api/nope' });
+  });
+
+  it('B14: a body over the 100 kB limit is a 413, not a 500', async () => {
+    const res = await request(app).post('/api/appointments').send({ notes: 'x'.repeat(200_000) });
+    expect(res.status).toBe(413);
     expect(res.body.success).toBe(false);
+  });
+
+  it('R6: every response carries an X-Request-Id that matches its log line', async () => {
+    const res = await request(app).get('/health');
+    expect(res.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('R4: /health/db answers 503 when the database is unreachable', async () => {
+    const res = await request(app).get('/health/db');
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ status: 'error', db: 'down' });
   });
 });

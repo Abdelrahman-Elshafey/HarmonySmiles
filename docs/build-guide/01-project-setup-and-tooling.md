@@ -67,7 +67,7 @@ Every single one of these earns its place — nothing here is "just in case":
 |---|---|
 | `express` | The HTTP framework — routes, middleware, request/response handling. The most standard choice for a Node API; nothing exotic needed for a project this size. |
 | `cors` | Without it, a browser calling this API from a different origin (the frontend's own domain) gets blocked by the browser's same-origin policy before the request even reaches your server. |
-| `dotenv` | Loads `.env` into `process.env` in local development. (Production doesn't use this file at all — see Part 13.) |
+| `dotenv` | Loads `.env` into `process.env` in local development. (Production doesn't use this file at all — see Part 13.) *Removed in Part 15: Node's built-in `process.loadEnvFile` does the same job.* |
 | `pg` | The official PostgreSQL driver. Talks to Postgres directly with raw SQL — **there is no ORM in this project**, a decision explained fully in Part 03. |
 | `bcrypt` | Hashes admin passwords before they ever touch the database. Storing plaintext passwords is never acceptable, even for a single-clinic internal tool. |
 | `jsonwebtoken` | Signs and verifies the tokens that keep an admin logged in after they authenticate. Covered in depth in Part 08. |
