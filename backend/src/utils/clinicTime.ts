@@ -26,6 +26,27 @@ export type DateRangePreset = 'today' | 'tomorrow' | 'week' | 'month' | 'upcomin
 const pad = (n: number): string => n.toString().padStart(2, '0');
 const toISODate = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
+/**
+ * The one place that turns a 'YYYY-MM-DD' string into a Date (local midnight), or null if it isn't
+ * a real calendar day. `new Date(2026, 1, 31)` silently rolls over to 3 March, so the parsed date
+ * must give back exactly the same year, month and day ("round-trip"), or the input was impossible.
+ */
+export const parseISODate = (value: string): Date | null => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(year, month - 1, day);
+  const roundTrips = date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+  return roundTrips ? date : null;
+};
+
+// Today's calendar date in the clinic (local midnight), for day-level comparisons.
+export const getClinicToday = (): Date => {
+  const now = getClinicNow();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+};
+
 // Today's calendar date (clinic-local, time-of-day ignored) as 'YYYY-MM-DD'.
 export const getClinicTodayISODate = (): string => toISODate(getClinicNow());
 
@@ -41,25 +62,19 @@ export const getClinicNowDateTime = (): { date: string; time: string } => {
 
 // Whether clinic-local "now" is at or past a given appointment's date+time.
 export const hasAppointmentDateTimePassed = (date: string, time: string): boolean => {
-  const [yearStr, monthStr, dayStr] = date.split('-');
-  const [hourStr, minuteStr, secondStr = '0'] = time.split(':');
-  const appointmentDateTime = new Date(
-    Number(yearStr),
-    Number(monthStr) - 1,
-    Number(dayStr),
-    Number(hourStr),
-    Number(minuteStr),
-    Number(secondStr)
-  );
-  return getClinicNow() >= appointmentDateTime;
+  const day = parseISODate(date);
+  if (!day) throw new Error(`Invalid appointment date: ${date}`);
+
+  const [hours = 0, minutes = 0, seconds = 0] = time.split(':').map(Number);
+  day.setHours(hours, minutes, seconds);
+  return getClinicNow() >= day;
 };
 
 // Inclusive [from, to] calendar-date bounds (YYYY-MM-DD, clinic-local) for an admin dashboard date-range preset.
 // "week" is the current ISO week (Monday-Sunday); "month" is the current calendar month.
 // "upcoming"/"previous" are open-ended (only one bound set) — today and forward, or strictly before today.
 export const getDateRangeForPreset = (preset: DateRangePreset): { from?: string; to?: string } => {
-  const now = getClinicNow();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const today = getClinicToday();
 
   switch (preset) {
     case 'today':

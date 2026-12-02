@@ -48,7 +48,9 @@ The owner's goal is also **learning**: explain the *why* of each new concept whi
 - Clinic-local time only via `utils/clinicTime.ts`. Never use `new Date()` "now" or the DB's `now()` for business rules.
 - `appointment_date` is a `'YYYY-MM-DD'` **string** end to end (`db.ts` overrides pg's DATE parser). Never turn it into a JS `Date` for storage or comparison.
 - The booking-conflict guard is the partial unique index `unique_active_appointment`. Catch it by constraint name and return 409.
-- The DB enforces its own rules too (migration 0002: NOT NULLs, slot/phone/birth-year CHECKs, an `updated_at` trigger, so never set `updated_at` by hand). A value the DB rejects (CHECK `23514`, too long `22001`, bad date `22007`/`22008`) becomes a 400 in `errorMiddleware`, as a backstop: the zod validators should still catch it first.
+- A patient is phone + first name + last name + birth year (`unique_patient_identity`, names compared with `lower()`); one phone can hold a family. Phones are stored only as `+digits` (`normalizePhone`).
+- Dates are parsed only with `parseISODate()` (it rejects 31 February); bookable times come only from `CLINIC_SLOT_TIMES`. zod `max()`s match the column sizes.
+- The DB enforces its own rules too (migrations 0002/0003: NOT NULLs, slot/phone/birth-year CHECKs, an `updated_at` trigger, so never set `updated_at` by hand). A value the DB rejects (CHECK `23514`, too long `22001`, bad date `22007`/`22008`) becomes a 400 in `errorMiddleware`, as a backstop: the zod validators should still catch it first.
 - Keep the response shape `{ success, message?, data? }`: the frontend depends on it. Unknown routes go to `notFoundMiddleware` (JSON 404).
 - Log with `logger` (`utils/logger.ts`, pino) or `req.log` inside a request, never `console.*` (only CLI scripts such as `seed.ts` print to the console). Every request is logged once, with an id that is also sent back as `X-Request-Id`.
 

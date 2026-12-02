@@ -1,5 +1,6 @@
 import * as m0001 from './0001_initial.js';
 import * as m0002 from './0002_constraints.js';
+import * as m0003 from './0003_patient_identity.js';
 
 export interface Migration {
   /** Unique, sortable name: NNNN_snake_case. Recorded in schema_migrations once applied. */
@@ -17,4 +18,5 @@ export interface Migration {
 export const migrations: Migration[] = [
   { name: '0001_initial', up: m0001.up },
   { name: '0002_constraints', up: m0002.up },
+  { name: '0003_patient_identity', up: m0003.up },
 ];
