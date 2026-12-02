@@ -63,7 +63,7 @@ backend/
     db/migrator.ts              # runMigrations(client): advisory lock, one transaction each, checksums in schema_migrations
     db/migrate.ts               # CLI: npm run db:migrate / db:reset (dist/db/migrate.js in production)
     test/globalSetup.ts         # DB tests: create harmonysmiles_test if needed, rebuild it from the migrations (refuses non-*_test names)
-    test/helpers.ts             # setNow() (frozen clinic time), bookingBody(), adminAuth(), resetTables()
+    test/helpers.ts             # setNow() (frozen clinic time), bookingBody(), adminAuth(), createTestAdmin() (the admin adminAuth's token belongs to), resetTables()
     app.test.ts, utils/*.test.ts, middlewares/validators/validators.test.ts   # fast tests
     routes/public.routes.db.test.ts, routes/admin.routes.db.test.ts           # DB tests through the real routes
     db/migrator.db.test.ts, db/schema.db.test.ts, db/migrations/migrations.test.ts  # migrator safety, constraints, list order
@@ -78,7 +78,7 @@ docs/                           # ARCHITECTURE (this), CODE_AUDIT, MASTER_PLAN, 
 
 ## 3. Request flow
 
-`helmet` (security headers) → `pino-http` (request id + one log line) → `cors` (allowlist) → `route` → rate limit (public routes and login) → `validate(schema)` → `controller` → `service` → `db.ts` → Postgres. Any error goes through `next(error)` to `errorMiddleware`. A request that matches no route reaches `notFoundMiddleware` (JSON 404).
+`helmet` (security headers) → `pino-http` (request id + one log line) → `cors` (allowlist) → `route` → rate limit (public routes and login) → `authMiddleware` (protected admin routes: token, then the admin-exists DB lookup) → `validate(schema)` → `controller` → `service` → `db.ts` → Postgres. Any error goes through `next(error)` to `errorMiddleware`. A request that matches no route reaches `notFoundMiddleware` (JSON 404).
 
 - **Validation**: `validate(schema)` runs `safeParse({ body, query, params })` and, on success, **replaces** them with the parsed output, so coercions such as `z.coerce.number()` take effect. Express 5 makes `req.query` getter-only, so the middleware swaps it with `Object.defineProperty`; plain assignment throws. Every schema is `.strict()`, so unknown keys are rejected (the booking form therefore leaves out empty optional fields).
 - **Errors**: services throw `AppError(message, status)` for expected failures (404 not found, 409 slot taken, booking cap reached or a status rule broken, 429 rate limit). `errorMiddleware` is the only place that sets error statuses. Response: `{ success: false, message, errors? }` (`errors` = per-field zod issues `{ path, message }`).
@@ -159,7 +159,7 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 | Suite | Files | Needs | What it covers |
 |---|---|---|---|
 | `npm test` | `src/**/*.test.ts` | nothing | slots, clinic time, zod schemas, config, HTTP answers that never reach a service (validation, auth, bad JSON, health, security headers, CORS, rate limits incl. proxy IPs) |
-| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient identity (Q1: family on one phone, case-insensitive names, normalized phones, email update), the clinic-year MRN, the trimmed booking response, the 2-booking cap (incl. family and a lock-proven race test), login, admin list/delete, every status-transition rule (incl. 404 vs 409), the end-of-day sweep (Q2), patient profile split by time, patient order, the migrator (re-run, edited/deleted/failing migrations), every DB constraint |
+| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient identity (Q1: family on one phone, case-insensitive names, normalized phones, email update), the clinic-year MRN, the trimmed booking response, the 2-booking cap (incl. family and a lock-proven race test), login, admin sessions (a deleted admin's token is refused, 8-hour expiry, a validly signed token with a bad payload), admin list/delete, every status-transition rule (incl. 404 vs 409), the end-of-day sweep (Q2), patient profile split by time, patient order, the migrator (re-run, edited/deleted/failing migrations), every DB constraint |
 
 - Time is frozen with `setNow(isoUtc)`, which fakes `Date` only. The default is `MONDAY_9AM_ZURICH` (Mon 2 March 2026, 09:00 Zurich).
 - Known audit bugs are `it.fails('B…: <correct behavior>')`. They pass while the bug exists; after the fix, turn them into `it`. Currently: none.
