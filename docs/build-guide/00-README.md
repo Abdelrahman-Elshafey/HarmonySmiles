@@ -53,6 +53,7 @@ Read them in order — each one assumes you've done the previous ones.
 | [15](15-config-logging-and-shutdown.md) | Config, Logging and Shutdown | One validated config file, pino request logs, a DB-aware health check, and stopping without cutting requests off |
 | [16](16-database-migrations.md) | Database Migrations | Replacing the hand-applied `schema.sql` with numbered, checksummed migrations, and letting the database enforce its own rules |
 | [17](17-booking-correctness.md) | Booking Correctness | Real dates and slots only, one canonical phone, patient identity (phone + name + birth year) with an expression index and `ON CONFLICT … DO UPDATE`, and returning less |
+| [18](18-admin-workflow-rules.md) | Admin Workflow Rules | A status-transition table, rules inside the `UPDATE`'s `WHERE` (no check-then-write race), 404 vs 409, and an end-of-day sweep |
 
 ## A note on "why," repeated throughout
 

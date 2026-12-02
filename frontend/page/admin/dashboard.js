@@ -72,8 +72,8 @@ function renderRows(appointments) {
             <option value="" selected disabled>Actions…</option>
             <option value="confirm" ${appointment.status !== "Pending" ? "disabled" : ""}>Confirm</option>
             <option value="cancel" ${["Cancelled", "Completed", "NoShow"].includes(appointment.status) ? "disabled" : ""}>Cancel</option>
-            <option value="complete" ${appointment.status === "Completed" || !hasAppointmentStarted(appointment) ? "disabled" : ""}>Complete</option>
-            <option value="no-show" ${appointment.status === "NoShow" || !hasAppointmentStarted(appointment) ? "disabled" : ""}>No Show</option>
+            <option value="complete" ${["Completed", "Cancelled"].includes(appointment.status) || !hasAppointmentStarted(appointment) ? "disabled" : ""}>Complete</option>
+            <option value="no-show" ${["NoShow", "Cancelled"].includes(appointment.status) || !hasAppointmentStarted(appointment) ? "disabled" : ""}>No Show</option>
             <option value="delete">Delete</option>
           </select>
         </td>

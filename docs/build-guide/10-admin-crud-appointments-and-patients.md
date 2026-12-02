@@ -1,5 +1,7 @@
 # Part 10 — Admin CRUD: Appointments & Patients
 
+> **Since Part 18** the status actions follow one transitions table enforced inside the `UPDATE`, the automatic sweep waits until the appointment's day has ended (Confirmed → NoShow, Pending → Cancelled), and patients are listed by id. This part shows the first version.
+
 This is the biggest part of the guide, because it's the biggest part of the app: the entire backend surface behind the admin dashboard — listing and filtering appointments, viewing and updating a single one, listing patients, and viewing a patient's full profile. Everything from Parts 01–09 (the layered structure, `AppError`, the validation pattern, `authMiddleware`) exists to make this part mechanical to build instead of a mess. You'll feel that now.
 
 ## Step 1 — A constant, to prevent a bug that already happened once

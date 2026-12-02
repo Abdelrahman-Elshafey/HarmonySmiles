@@ -2,10 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import {
   listAppointmentsService,
   getAppointmentByIdService,
-  confirmAppointmentService,
-  cancelAppointmentService,
-  completeAppointmentService,
-  noShowAppointmentService,
+  changeAppointmentStatus,
   deleteAppointmentService,
   listAppointmentsByPatientIdService,
 } from '../services/appointment.service.js';
@@ -104,7 +101,7 @@ export const confirmAppointment = async (req: Request, res: Response, next: Next
   try {
     const { id } = req.params as unknown as { id: number };
 
-    const appointment = await confirmAppointmentService(id);
+    const appointment = await changeAppointmentStatus(id, 'confirm');
 
     res.status(200).json({
       success: true,
@@ -122,7 +119,7 @@ export const cancelAppointment = async (req: Request, res: Response, next: NextF
   try {
     const { id } = req.params as unknown as { id: number };
 
-    const appointment = await cancelAppointmentService(id);
+    const appointment = await changeAppointmentStatus(id, 'cancel');
 
     res.status(200).json({
       success: true,
@@ -135,12 +132,12 @@ export const cancelAppointment = async (req: Request, res: Response, next: NextF
   }
 };
 
-/** Set an appointment's status to Completed (admin-facing) — only once its date/time has arrived */
+/** Set an appointment's status to Completed (admin-facing); rules in STATUS_TRANSITIONS */
 export const completeAppointment = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { id } = req.params as unknown as { id: number };
 
-    const appointment = await completeAppointmentService(id);
+    const appointment = await changeAppointmentStatus(id, 'complete');
 
     res.status(200).json({
       success: true,
@@ -153,12 +150,12 @@ export const completeAppointment = async (req: Request, res: Response, next: Nex
   }
 };
 
-/** Set an appointment's status to NoShow (admin-facing) — only once its date/time has arrived */
+/** Set an appointment's status to NoShow (admin-facing); rules in STATUS_TRANSITIONS */
 export const noShowAppointment = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { id } = req.params as unknown as { id: number };
 
-    const appointment = await noShowAppointmentService(id);
+    const appointment = await changeAppointmentStatus(id, 'no-show');
 
     res.status(200).json({
       success: true,

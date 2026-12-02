@@ -61,6 +61,12 @@ describe('admin appointments and patients (database)', () => {
     expect((await asAdmin.patch('/api/admin/appointments/999/confirm')).status).toBe(404);
   });
 
+  // The appointments from beforeEach: id 1 = Tue 3 March 11:00 (Anna), id 2 = Tue 10:00 (Marco).
+  const AFTER_11AM_TUESDAY = '2026-03-03T10:05:00Z'; // Tue 11:05 Zurich
+  const status = async (id: number) =>
+    (await query<{ status: string }>('SELECT status FROM appointments WHERE id = $1', [id])).rows[0]?.status;
+  const setStatus = (id: number, value: string) => query('UPDATE appointments SET status = $1 WHERE id = $2', [value, id]);
+
   it('complete is refused before the appointment time (409) and allowed after it', async () => {
     expect((await asAdmin.patch('/api/admin/appointments/1/complete')).status).toBe(409);
 
@@ -70,11 +76,29 @@ describe('admin appointments and patients (database)', () => {
     expect(res.body.data.status).toBe('Completed');
   });
 
-  it('today: reading the list marks started Pending/Confirmed appointments as NoShow (changes with B5)', async () => {
-    setNow('2026-03-03T09:30:00Z'); // Tue 10:30 Zurich: the 10:00 one has started, 11:00 not yet
+  it('B5: an appointment that has started is NOT flagged while its day is still running', async () => {
+    setNow('2026-03-03T09:30:00Z'); // Tue 10:30 Zurich: the 10:00 patient may be in the chair
     const res = await asAdmin.get('/api/admin/appointments');
 
-    expect(res.body.data.map((a: { status: string }) => a.status)).toEqual(['NoShow', 'Pending']);
+    expect(res.body.data.map((a: { status: string }) => a.status)).toEqual(['Pending', 'Pending']);
+  });
+
+  it('Q2: after the day ends, Confirmed becomes NoShow and Pending becomes Cancelled', async () => {
+    await asAdmin.patch('/api/admin/appointments/1/confirm');
+    setNow('2026-03-04T08:00:00Z'); // Wed 09:00 Zurich
+    await asAdmin.get('/api/admin/appointments');
+
+    expect(await status(1)).toBe('NoShow'); // confirmed, never closed by the clinic
+    expect(await status(2)).toBe('Cancelled'); // never confirmed
+  });
+
+  it('Q2: the sweep leaves statuses the clinic already set alone', async () => {
+    setNow(AFTER_11AM_TUESDAY);
+    await asAdmin.patch('/api/admin/appointments/1/complete');
+    setNow('2026-03-04T08:00:00Z');
+    await asAdmin.get('/api/admin/appointments');
+
+    expect(await status(1)).toBe('Completed');
   });
 
   it('delete removes the appointment', async () => {
@@ -94,10 +118,66 @@ describe('admin appointments and patients (database)', () => {
     expect(profile.body.data.pastAppointments).toHaveLength(0);
   });
 
-  it.fails('B6: a Completed appointment cannot be cancelled (409)', async () => {
-    setNow('2026-03-03T10:05:00Z');
+  it("B12: the profile splits by date and time: at 15:00, today's 11:00 is past", async () => {
+    await book({ appointment_date: '2026-03-04', appointment_time: '16:00:00' }); // Anna again, Wednesday
+    setNow('2026-03-03T14:00:00Z'); // Tue 15:00 Zurich
+
+    const profile = await asAdmin.get('/api/admin/patients/1');
+    expect(profile.body.data.pastAppointments.map((a: { appointment_time: string }) => a.appointment_time)).toEqual(['11:00:00']);
+    expect(profile.body.data.upcomingAppointments.map((a: { appointment_date: string }) => a.appointment_date)).toEqual(['2026-03-04']);
+  });
+
+  it('B10: patients are listed in registration order, not by MRN text', async () => {
+    await query(
+      `INSERT INTO patients (medical_record_number, first_name, last_name, phone, birth_year, gender)
+       VALUES ('HS-2026-9999', 'Nina', 'Keller', '+41790000001', 1980, 'Female'),
+              ('HS-2026-10000', 'Otto', 'Keller', '+41790000002', 1981, 'Male')`
+    );
+
+    const res = await asAdmin.get('/api/admin/patients');
+    expect(res.body.data.map((p: { medical_record_number: string }) => p.medical_record_number.slice(8)))
+      .toEqual(['0001', '0002', '9999', '10000']);
+  });
+
+  it('B6: a Completed appointment cannot be cancelled (409, and the status stays)', async () => {
+    setNow(AFTER_11AM_TUESDAY);
     await asAdmin.patch('/api/admin/appointments/1/complete');
 
-    expect((await asAdmin.patch('/api/admin/appointments/1/cancel')).status).toBe(409);
+    const res = await asAdmin.patch('/api/admin/appointments/1/cancel');
+    expect(res).toMatchObject({ status: 409, body: { message: 'Cannot cancel an appointment that is Completed' } });
+    expect(await status(1)).toBe('Completed');
+  });
+
+  it('B6: Cancelled is final: it cannot be confirmed, completed or marked as no-show', async () => {
+    await setStatus(1, 'Cancelled');
+    setNow(AFTER_11AM_TUESDAY);
+
+    for (const action of ['confirm', 'complete', 'no-show']) {
+      expect((await asAdmin.patch(`/api/admin/appointments/1/${action}`)).status).toBe(409);
+    }
+    expect(await status(1)).toBe('Cancelled');
+  });
+
+  it('B6: confirm only from Pending, and not once the day has passed', async () => {
+    await asAdmin.patch('/api/admin/appointments/1/confirm');
+    expect((await asAdmin.patch('/api/admin/appointments/1/confirm')).body.message)
+      .toBe('Cannot confirm an appointment that is Confirmed');
+
+    setNow('2026-03-04T08:00:00Z'); // Wednesday; appointment 2 (Tuesday) is still Pending: no read has swept it
+    expect((await asAdmin.patch('/api/admin/appointments/2/confirm')).body.message)
+      .toBe('Cannot confirm an appointment whose day has already passed');
+  });
+
+  it('complete and no-show can correct each other (a wrong click)', async () => {
+    setNow(AFTER_11AM_TUESDAY);
+    expect((await asAdmin.patch('/api/admin/appointments/1/no-show')).body.data.status).toBe('NoShow');
+    expect((await asAdmin.patch('/api/admin/appointments/1/complete')).body.data.status).toBe('Completed');
+    expect((await asAdmin.patch('/api/admin/appointments/1/no-show')).body.data.status).toBe('NoShow');
+  });
+
+  it('B7: no-show before the start time is a 409; an unknown id is still a 404', async () => {
+    expect((await asAdmin.patch('/api/admin/appointments/1/no-show')).body.message)
+      .toBe('Cannot mark as no-show an appointment before its scheduled date and time');
+    expect((await asAdmin.patch('/api/admin/appointments/999/no-show')).status).toBe(404);
   });
 });

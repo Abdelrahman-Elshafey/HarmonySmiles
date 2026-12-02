@@ -89,16 +89,16 @@ export const getAvailableSlotsService = async (date: string): Promise<string[]> 
   return generateAvailableSlots(date, bookedTimes);
 };
 
-// Flip any still-Pending/Confirmed appointment whose date+time has already passed to NoShow.
-// Admin can still correct a wrongly-flagged one back via completeAppointmentService.
-const markPastAppointmentsAsNoShow = async (): Promise<void> => {
-  const { date, time } = getClinicNowDateTime();
+// Q2: once an appointment's day has ended, a Confirmed one the clinic didn't close becomes NoShow,
+// and a Pending one nobody confirmed becomes Cancelled. Before Stage 5 this fired at the slot's
+// *start*, flagging the patient who was sitting in the chair (B5). It runs lazily before admin reads
+// (no cron job needed): the admin always sees the result, and the UPDATE touches only stale rows.
+const closeFinishedDays = async (): Promise<void> => {
   await query(
     `UPDATE appointments
-     SET status = 'NoShow'
-     WHERE status IN ('Pending', 'Confirmed')
-       AND (appointment_date < $1 OR (appointment_date = $1 AND appointment_time < $2))`,
-    [date, time]
+     SET status = CASE status WHEN 'Confirmed' THEN 'NoShow' ELSE 'Cancelled' END
+     WHERE status IN ('Pending', 'Confirmed') AND appointment_date < $1`,
+    [getClinicTodayISODate()]
   );
 };
 
@@ -109,7 +109,7 @@ export interface ListAppointmentsFilters {
 }
 
 export const listAppointmentsService = async (filters: ListAppointmentsFilters): Promise<AppointmentWithPatient[]> => {
-  await markPastAppointmentsAsNoShow();
+  await closeFinishedDays();
 
   const conditions: string[] = [];
   const params: unknown[] = [];
@@ -161,23 +161,24 @@ export interface PatientAppointmentsSplit {
 
 // All of a patient's appointments (any status), split into upcoming vs past for a profile view.
 export const listAppointmentsByPatientIdService = async (patientId: number): Promise<PatientAppointmentsSplit> => {
-  await markPastAppointmentsAsNoShow();
+  await closeFinishedDays();
 
   const result = await query<Appointment>(
     `SELECT * FROM appointments WHERE patient_id = $1 ORDER BY appointment_date, appointment_time`,
     [patientId]
   );
 
-  const todayStr = getClinicTodayISODate();
+  // By date *and* time: at 15:00, today's 09:00 appointment is already past (B12).
+  const isPast = (a: Appointment) => hasAppointmentDateTimePassed(a.appointment_date, a.appointment_time);
 
   return {
-    upcoming: result.rows.filter((a) => a.appointment_date >= todayStr),
-    past: result.rows.filter((a) => a.appointment_date < todayStr),
+    upcoming: result.rows.filter((a) => !isPast(a)),
+    past: result.rows.filter(isPast),
   };
 };
 
 export const getAppointmentByIdService = async (id: number): Promise<AppointmentWithPatient> => {
-  await markPastAppointmentsAsNoShow();
+  await closeFinishedDays();
 
   const result = await query<AppointmentWithPatient>(
     `SELECT a.*, p.first_name, p.last_name, p.phone, p.medical_record_number
@@ -195,69 +196,67 @@ export const getAppointmentByIdService = async (id: number): Promise<Appointment
   return appointment;
 };
 
-const updateAppointmentStatusService = async (id: number, status: AppointmentStatus): Promise<Appointment> => {
+export type StatusAction = 'confirm' | 'cancel' | 'complete' | 'no-show';
+
+interface Transition {
+  to: AppointmentStatus;
+  /** The only statuses this action may start from (B6). */
+  from: readonly AppointmentStatus[];
+  /** 'started': the slot's start time has arrived. 'dayNotOver': the appointment's day hasn't ended. */
+  when?: 'started' | 'dayNotOver';
+  verb: string;
+}
+
+// Every allowed status change, in one place. The API enforces it, because the dashboard's
+// disabled <option>s are only UX: anyone can send the PATCH by hand. Cancelled is final.
+// complete <-> no-show are allowed from each other, so an admin can correct a wrong click.
+export const STATUS_TRANSITIONS: Record<StatusAction, Transition> = {
+  confirm: { to: 'Confirmed', from: ['Pending'], when: 'dayNotOver', verb: 'confirm' },
+  cancel: { to: 'Cancelled', from: ['Pending', 'Confirmed'], verb: 'cancel' },
+  complete: { to: 'Completed', from: ['Pending', 'Confirmed', 'NoShow'], when: 'started', verb: 'complete' },
+  'no-show': { to: 'NoShow', from: ['Pending', 'Confirmed', 'Completed'], when: 'started', verb: 'mark as no-show' },
+};
+
+/**
+ * Changes the status in ONE statement: the rules are part of the UPDATE's WHERE, so nothing can
+ * change between checking and writing (B7: the old code did SELECT, then a JS check, then UPDATE).
+ * Only when no row matched do we look at the row, to tell 404 (no such id) from 409 (rule broken).
+ */
+export const changeAppointmentStatus = async (id: number, action: StatusAction): Promise<Appointment> => {
+  const rule = STATUS_TRANSITIONS[action];
+  const { date, time } = getClinicNowDateTime();
+
+  const params: unknown[] = [id, rule.to, rule.from];
+  let timeCondition = '';
+  if (rule.when === 'started') {
+    params.push(date, time);
+    timeCondition = 'AND (appointment_date < $4 OR (appointment_date = $4 AND appointment_time <= $5))';
+  } else if (rule.when === 'dayNotOver') {
+    params.push(date);
+    timeCondition = 'AND appointment_date >= $4';
+  }
+
   const result = await query<Appointment>(
-    `UPDATE appointments SET status = $1 WHERE id = $2 RETURNING *`, // updated_at: DB trigger
-    [status, id]
+    `UPDATE appointments SET status = $2
+     WHERE id = $1 AND status = ANY($3::text[]) ${timeCondition}
+     RETURNING *`, // updated_at: DB trigger
+    params
   );
+  const [updated] = result.rows;
+  if (updated) return updated;
 
-  const [appointment] = result.rows;
+  const current = await query<Pick<Appointment, 'status'>>('SELECT status FROM appointments WHERE id = $1', [id]);
+  const [appointment] = current.rows;
   if (!appointment) {
     throw new AppError('Appointment not found', 404);
   }
-
-  return appointment;
-};
-
-// Re-confirming an old Cancelled/Completed/NoShow appointment can collide with a different
-// appointment that has since taken its date+time slot — catch that the same way
-// createAppointmentService does, instead of letting the raw constraint violation surface as a 500.
-export const confirmAppointmentService = async (id: number): Promise<Appointment> => {
-  try {
-    return await updateAppointmentStatusService(id, 'Confirmed');
-  } catch (error: unknown) {
-    if (error instanceof DatabaseError && error.constraint === 'unique_active_appointment') {
-      throw new AppError('That slot is already booked by another appointment.', 409);
-    }
-    throw error;
+  if (!rule.from.includes(appointment.status)) {
+    throw new AppError(`Cannot ${rule.verb} an appointment that is ${appointment.status}`, 409);
   }
-};
-
-export const cancelAppointmentService = (id: number): Promise<Appointment> => updateAppointmentStatusService(id, 'Cancelled');
-
-// Only allowed once the appointment's own date+time has arrived — an appointment can't be
-// marked completed ahead of when it's actually scheduled to happen.
-export const completeAppointmentService = async (id: number): Promise<Appointment> => {
-  const result = await query<Appointment>('SELECT * FROM appointments WHERE id = $1', [id]);
-  const [appointment] = result.rows;
-
-  if (!appointment) {
-    throw new AppError('Appointment not found', 404);
+  if (rule.when === 'started') {
+    throw new AppError(`Cannot ${rule.verb} an appointment before its scheduled date and time`, 409);
   }
-
-  if (!hasAppointmentDateTimePassed(appointment.appointment_date, appointment.appointment_time)) {
-    throw new AppError('Cannot mark an appointment as completed before its scheduled date and time', 409);
-  }
-
-  return updateAppointmentStatusService(id, 'Completed');
-};
-
-// Same time gate as completeAppointmentService — a patient can't be marked as having missed
-// an appointment that hasn't happened yet. Lets an admin apply NoShow immediately rather
-// than waiting for the next markPastAppointmentsAsNoShow sweep.
-export const noShowAppointmentService = async (id: number): Promise<Appointment> => {
-  const result = await query<Appointment>('SELECT * FROM appointments WHERE id = $1', [id]);
-  const [appointment] = result.rows;
-
-  if (!appointment) {
-    throw new AppError('Appointment not found', 404);
-  }
-
-  if (!hasAppointmentDateTimePassed(appointment.appointment_date, appointment.appointment_time)) {
-    throw new AppError('Cannot mark an appointment as no-show before its scheduled date and time', 409);
-  }
-
-  return updateAppointmentStatusService(id, 'NoShow');
+  throw new AppError(`Cannot ${rule.verb} an appointment whose day has already passed`, 409);
 };
 
 export const deleteAppointmentService = async (id: number): Promise<void> => {
