@@ -58,6 +58,7 @@ Read them in order — each one assumes you've done the previous ones.
 | [20](20-admin-auth.md) | Admin Auth | Why a JWT can't be logged out, an 8-hour token, checking on every request that the admin still exists, and validating the token's payload |
 | [21](21-qa-review-fixes.md) | QA Review Fixes | `toISOString()` and calendar dates, a lazy rule that must run before writes too, a failing `ROLLBACK`, the client IP in logs, naming columns, and docs that drift |
 | [22](22-audit-log-and-export.md) | Audit Log and Patient Export | An append-only table enforced by a trigger, why a log has no foreign keys, data-modifying CTEs (change + log in one statement), `FOR UPDATE`, and the patient's right of access |
+| [23](23-code-shape.md) | Code Shape | `handle(schema, controller)` and types that come from the schema, no try/catch with Express 5, deriving types from lists, splitting a service, and escaping `LIKE` wildcards |
 
 ## A note on "why," repeated throughout
 

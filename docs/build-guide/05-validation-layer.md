@@ -1,5 +1,7 @@
 # Part 05 — The Validation Layer
 
+> **Since Part 23** the `validate()` middleware is replaced by `handle(schema, controller)`: the controller receives the parsed input as an argument, typed from the schema, instead of reading a replaced `req.body`. The schemas themselves work as shown here.
+
 ## Why validation is its own layer, not something a controller does inline
 
 Every piece of data a client sends — a request body, a query string, a URL parameter — arrives as untyped, unverified text. A controller that just reads `req.body.birth_year` and hands it straight to a database query is trusting the client completely: to send a number where a number is expected, to not send fields it shouldn't, to not send a date string that isn't actually a valid date. Any of those assumptions being wrong can crash your server, corrupt your data, or (in the worst case) open a security hole.

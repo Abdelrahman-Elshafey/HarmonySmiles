@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { ALLOWED_APPOINTMENT_STATUSES } from '../../constants/appointment.constants.js';
+import { DATE_RANGE_PRESETS } from '../../utils/clinicTime.js';
 
 export const listAppointmentsSchema = z.object({
   query: z
     .object({
       status: z.enum(ALLOWED_APPOINTMENT_STATUSES).optional(),
       search: z.string().trim().min(1).optional(),
-      date_range: z.enum(['today', 'tomorrow', 'week', 'month', 'upcoming', 'previous']).optional(),
+      date_range: z.enum(DATE_RANGE_PRESETS).optional(),
     })
     .strict(),
 });

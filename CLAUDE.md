@@ -41,10 +41,11 @@ The owner's goal is also **learning**: explain the *why* of each new concept whi
 - **[.agents/rules/](.agents/rules/)**: the owner's standing rules. [.agents/workflows/harmonysmiles.md](.agents/workflows/harmonysmiles.md) is the original assignment; where it disagrees with `docs/`, `docs/` wins.
 
 ## Key rules
-- Layering: `routes/` → `validate(schema)` → `controllers/` → `services/` → SQL through `config/db.ts` (`query`, `withTransaction`). Controllers stay thin; SQL lives only in services.
+- Layering: `routes/` → `handle(schema, controller)` → `controllers/` → `services/` → SQL through `config/db.ts` (`query`, `withTransaction`). Controllers stay thin; SQL lives only in services. Appointment services are split: `booking.service.ts` (public) and `appointmentAdmin.service.ts` (admin).
 - Only parameterized SQL (`$1`, `$2`). Never interpolate values. Build dynamic `WHERE` clauses from fixed fragments plus pushed params, as `listAppointmentsService` does.
 - Only `error.middleware.ts` decides error status codes: throw `AppError(message, status)` for expected failures and plain `Error` for "can't happen" (500).
-- Every route validates its input with a zod schema in `middlewares/validators/` through `validate()`. Schemas are `.strict()`. The API enforces every rule itself; the frontend's checks are only UX.
+- Every route validates its input with a zod schema in `middlewares/validators/` through `handle(schema, controller)`. A controller is typed `Handler<typeof schema>`: it gets the parsed input as its first argument, never reads `req.body/query/params`, never casts, and has no try/catch (Express 5 forwards rejected promises). Schemas are `.strict()`. The API enforces every rule itself; the frontend's checks are only UX.
+- Types that mirror a list or a schema are derived from it (`AppointmentStatus`, `DateRangePreset`, `CreateAppointmentDTO`), never written out a second time. `ILIKE` searches go through `containsPattern()` (`utils/sql.ts`), which escapes `%` and `_`.
 - Clinic-local time only via `utils/clinicTime.ts`. Never use `new Date()` "now" or the DB's `now()` for business rules.
 - `appointment_date` is a `'YYYY-MM-DD'` **string** end to end (`db.ts` overrides pg's DATE parser). Never turn it into a JS `Date` for storage or comparison.
 - The booking-conflict guard is the partial unique index `unique_active_appointment`. Catch it by constraint name and return 409.

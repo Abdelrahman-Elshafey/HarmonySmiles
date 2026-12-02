@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { createAppointment, getAvailableSlots } from '../controllers/appointments.controller.js';
 import { HOUR, MINUTE, limitRequests } from '../middlewares/rateLimit.middleware.js';
-import { validate } from '../middlewares/validate.middleware.js';
+import { handle } from '../middlewares/handle.js';
 import { createAppointmentSchema } from '../middlewares/validators/appointment.validator.js';
 import { availableSlotsSchema } from '../middlewares/validators/general.validator.js';
 
@@ -24,8 +24,8 @@ export const createPublicRouter = (): Router => {
     message: 'Too many requests. Please wait a few minutes and try again.',
   });
 
-  router.post('/appointments', bookingLimit, validate(createAppointmentSchema), createAppointment);
-  router.get('/available-slots', slotsLimit, validate(availableSlotsSchema), getAvailableSlots);
+  router.post('/appointments', bookingLimit, handle(createAppointmentSchema, createAppointment));
+  router.get('/available-slots', slotsLimit, handle(availableSlotsSchema, getAvailableSlots));
 
   return router;
 };

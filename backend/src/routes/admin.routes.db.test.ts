@@ -205,6 +205,17 @@ describe('admin appointments and patients (database)', () => {
       .toEqual(['0001', '0002', '9999', '10000']);
   });
 
+  it('S10: % and _ in a search are literal characters, not ILIKE wildcards', async () => {
+    const count = async (url: string) => (await asAdmin.get(url)).body.data.length;
+
+    // Unescaped, '%' matches every row and '_' any single character.
+    expect(await count('/api/admin/patients?search=%25')).toBe(0); // %25 = '%' in a URL
+    expect(await count('/api/admin/patients?search=_')).toBe(0);
+    expect(await count('/api/admin/appointments?search=%25')).toBe(0);
+    expect(await count('/api/admin/appointments?search=_')).toBe(0);
+    expect(await count('/api/admin/patients?search=Mar')).toBe(1); // a normal search still works
+  });
+
   it('B6: a Completed appointment cannot be cancelled (409, and the status stays)', async () => {
     setNow(AFTER_11AM_TUESDAY);
     await asAdmin.patch('/api/admin/appointments/1/complete');

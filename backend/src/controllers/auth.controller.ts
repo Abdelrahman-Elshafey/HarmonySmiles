@@ -1,11 +1,8 @@
-import { Request, Response, NextFunction } from 'express';
+import type { Handler } from '../middlewares/handle.js';
+import type { loginSchema } from '../middlewares/validators/login.validator.js';
 import { loginService } from '../services/auth.service.js';
 
-export const login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  try {
-    const result = await loginService(req.body);
-    res.status(200).json(result);
-  } catch (error) {
-    next(error);
-  }
+export const login: Handler<typeof loginSchema> = async ({ body }, _req, res) => {
+  const result = await loginService(body);
+  res.status(200).json(result);
 };

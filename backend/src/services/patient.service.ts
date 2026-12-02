@@ -1,3 +1,4 @@
+import { containsPattern } from '../utils/sql.js';
 import { query, withTransaction } from '../config/db.js';
 import { APPOINTMENT_COLUMNS } from '../constants/appointment.constants.js';
 import type { Appointment } from '../types/appointment.types.js';
@@ -15,7 +16,7 @@ export const listPatientsService = async (filters: ListPatientsFilters): Promise
   const params: unknown[] = [];
 
   if (filters.search) {
-    params.push(`%${filters.search}%`);
+    params.push(containsPattern(filters.search)); // S10: % and _ match literally
     conditions.push(
       `(first_name ILIKE $${params.length} OR last_name ILIKE $${params.length} OR phone ILIKE $${params.length} OR medical_record_number ILIKE $${params.length})`
     );

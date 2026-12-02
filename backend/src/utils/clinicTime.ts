@@ -21,7 +21,9 @@ export const getMaxBookableDate = (): Date => {
   return new Date(now.getFullYear(), targetMonth, Math.min(now.getDate(), lastDayOfTargetMonth));
 };
 
-export type DateRangePreset = 'today' | 'tomorrow' | 'week' | 'month' | 'upcoming' | 'previous';
+// The admin list's date_range presets: the validator's z.enum and the type both come from this list (D2).
+export const DATE_RANGE_PRESETS = ['today', 'tomorrow', 'week', 'month', 'upcoming', 'previous'] as const;
+export type DateRangePreset = (typeof DATE_RANGE_PRESETS)[number];
 
 const pad = (n: number): string => n.toString().padStart(2, '0');
 const toISODate = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
