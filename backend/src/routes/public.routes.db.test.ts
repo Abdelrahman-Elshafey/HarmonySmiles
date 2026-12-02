@@ -1,0 +1,78 @@
+import request from 'supertest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import app from '../app.js';
+import { closePool, query } from '../config/db.js';
+import { MONDAY_9AM_ZURICH, bookingBody, resetTables, setNow } from '../test/helpers.js';
+
+const book = (overrides = {}) => request(app).post('/api/appointments').send(bookingBody(overrides));
+const countPatients = async (): Promise<number> =>
+  Number((await query<{ n: string }>('SELECT count(*) AS n FROM patients')).rows[0]?.n);
+
+describe('public booking (database)', () => {
+  beforeEach(async () => {
+    await resetTables();
+    setNow(MONDAY_9AM_ZURICH);
+  });
+  afterEach(() => vi.useRealTimers());
+  afterAll(() => closePool());
+
+  it('books an appointment: 201, Pending, date stays a plain YYYY-MM-DD string', async () => {
+    const res = await book();
+
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({
+      status: 'Pending',
+      appointment_date: '2026-03-03',
+      appointment_time: '10:00:00',
+    });
+
+    const { rows } = await query<{ medical_record_number: string }>('SELECT medical_record_number FROM patients');
+    expect(rows[0]?.medical_record_number).toMatch(/^HS-\d{4}-0001$/);
+  });
+
+  it('a booked slot disappears from the available slots', async () => {
+    await book();
+    const res = await request(app).get('/api/available-slots?date=2026-03-03');
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).not.toContain('10:00:00');
+    expect(res.body.data).toContain('10:30:00');
+  });
+
+  it('the same slot twice: 409 (partial unique index)', async () => {
+    await book();
+    const res = await book({ phone: '+41799999999', first_name: 'Other' });
+
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+  });
+
+  it('a cancelled slot can be booked again', async () => {
+    await book();
+    await query(`UPDATE appointments SET status = 'Cancelled'`);
+
+    expect((await book({ phone: '+41799999999' })).status).toBe(201);
+  });
+
+  it('a returning patient (same phone and name) is reused, not duplicated', async () => {
+    await book();
+    await book({ appointment_time: '11:00:00' });
+
+    expect(await countPatients()).toBe(1);
+  });
+
+  it.fails('B4: same phone but a different person creates a new patient', async () => {
+    await book();
+    await book({ first_name: 'Lukas', birth_year: 2015, gender: 'Male', appointment_time: '11:00:00' });
+
+    expect(await countPatients()).toBe(2);
+  });
+
+  it.fails('B3: a 300-character visit reason is a 400, not a 500', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {}); // the 500 path logs the DB error
+    const res = await book({ visit_reason: 'x'.repeat(300) });
+    vi.mocked(console.error).mockRestore();
+
+    expect(res.status).toBe(400);
+  });
+});

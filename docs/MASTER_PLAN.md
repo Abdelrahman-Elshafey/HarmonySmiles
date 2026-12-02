@@ -51,7 +51,7 @@
 
 ### Stage 1: Safety net (`stage-01-tooling`). Fixes T1, T2, T4, S2, D7
 - `npm audit fix`. ESLint, a `typecheck` script, Vitest + Supertest.
-- `docker-compose.yml` with Postgres on 5433, plus `db:up` and a test DB.
+- `backend/docker-compose.yml` with Postgres on 5434 (5433 is UrConnection's), plus `db:up` and a test DB.
 - First tests: one per public and admin route, including tests that **fail today** for B1, B2 and B3. They pass once Stage 4 is done.
 - `.github/workflows/ci.yml`.
 
@@ -100,7 +100,7 @@
 |---|---|---|
 | 0 Docs and conventions | done (2026-12-02), not pushed yet | Audit, plan, CLAUDE.md, docs/ARCHITECTURE.md, docs/DEPLOYMENT.md, `.agents/rules/`; `dist/` untracked. Dropped Kysely from the plan (the spec says no ORM). |
 | 0b Move to the VPS | – | decided 2026-12-02 |
-| 1 Safety net | – | |
+| 1 Safety net | done (2026-12-02), on `stage-01-tooling` | `npm audit fix` (zod 4.6.7, body-parser, qs, proxy-addr: 0 vulnerabilities). ESLint 10, Vitest 5 + Supertest, `typecheck` / `test` / `test:db` / `db:*` scripts, `tsconfig.build.json` (tests stay out of `dist/`; declaration files dropped, nothing used them), Docker Postgres on **5434**, CI workflow. 29 fast + 16 DB tests; the known bugs are `it.fails` tests (B1–B4, B6, B14), and they flip when fixed. Tests freeze clinic time and pass in UTC, Los Angeles and Tokyo time zones. npm 11 skips install scripts: bcrypt (prebuilt binaries) and esbuild work anyway. New build-guide Part 14. |
 | 2 Config and reliability | – | |
 | 3 Migrations | – | |
 | 4 Booking correctness | – | |

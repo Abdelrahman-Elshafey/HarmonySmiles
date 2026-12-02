@@ -20,9 +20,17 @@ The frontend and backend are two separate Render services on two `*.onrender.com
 ## 2. File map
 
 ```
+.github/workflows/ci.yml        # CI: npm ci, audit, lint, typecheck, test, test:db (Postgres service), build
 backend/
-  package.json, tsconfig.json   # ESM ("type": "module"), module nodenext, strict
-  seed.ts                       # npm run seed: first admin (bcrypt), ON CONFLICT DO NOTHING; outside tsconfig include
+  package.json                  # ESM ("type": "module"); scripts: dev, build, test, test:db, lint, typecheck, db:*
+  tsconfig.json                 # type-check only (noEmit): src + tests + seed.ts + configs; module nodenext, strict
+  tsconfig.build.json           # production build: src minus tests -> dist/
+  eslint.config.js              # flat config: @eslint/js + typescript-eslint
+  vitest.config.ts              # fast tests (*.test.ts), DB pointed at port 1 so it can't be reached by mistake
+  vitest.db.config.ts           # DB tests (*.db.test.ts), TEST_DB_* only, one file at a time
+  docker-compose.yml            # dev Postgres 18 on 127.0.0.1:5434, schema.sql applied on first start
+  .env.example                  # local env matching docker-compose.yml
+  seed.ts                       # npm run seed: first admin (bcrypt), ON CONFLICT DO NOTHING; not in the build
   src/
     server.ts                   # loads dotenv, app.listen(PORT, '0.0.0.0')
     app.ts                      # cors, express.json, GET /health, /api + /api/admin routers, errorMiddleware last
@@ -46,6 +54,10 @@ backend/
       AppError.ts               # Error + statusCode
     types/                      # hand-written interfaces per domain, express.d.ts adds req.admin
     constants/appointment.constants.ts  # ALLOWED_APPOINTMENT_STATUSES
+    test/globalSetup.ts         # DB tests: create harmonysmiles_test if needed, rebuild it from schema.sql (refuses non-*_test names)
+    test/helpers.ts             # setNow() (frozen clinic time), bookingBody(), adminAuth(), resetTables()
+    app.test.ts, utils/*.test.ts, middlewares/validators/validators.test.ts   # fast tests
+    routes/public.routes.db.test.ts, routes/admin.routes.db.test.ts           # DB tests through the real routes
 database/schema.sql             # whole schema, applied by hand (no migrations yet, R3)
 frontend/
   index.html, page/*.html, style/*.css   # marketing site (static, not wired)
@@ -126,7 +138,19 @@ Today the status actions work from **any** status (B6); only the dashboard disab
 - `API_BASE_URL` is hard-coded twice (`admin-api.js`, `bookappointment.js`) to `https://harmonysmiles.onrender.com/api`. Renaming the Render service means changing both.
 - Every "Book an Appointment" nav link points to `bookappointment.html`. `contactus.html` is a non-functional form. `frontend/README.md`'s file list is stale; trust `git ls-files`.
 
-## 8. Conventions and gotchas
+## 8. Testing
+
+| Suite | Files | Needs | What it covers |
+|---|---|---|---|
+| `npm test` | `src/**/*.test.ts` | nothing | slots, clinic time, zod schemas, HTTP answers that never reach a service (validation, auth, bad JSON, health) |
+| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient reuse, login, admin list/confirm/complete/delete, the NoShow sweep, patient profile |
+
+- Time is frozen with `setNow(isoUtc)`, which fakes `Date` only. The default is `MONDAY_9AM_ZURICH` (Mon 2 March 2026, 09:00 Zurich).
+- Known audit bugs are `it.fails('B…: <correct behavior>')`. They pass while the bug exists; after the fix, turn them into `it`. Currently: B1, B2, B3, B14 (fast) and B3, B4, B6 (DB).
+- The DB suite resets with `TRUNCATE … RESTART IDENTITY` before each test, so ids and MRNs start at 1.
+- Why the suite looks like this: [build-guide Part 14](build-guide/14-tests-lint-and-ci.md).
+
+## 9. Conventions and gotchas
 - ESM + `nodenext`: relative imports end in `.js`. Run with `tsx` (dev) or `node dist` (prod), never `ts-node`.
 - `app.ts` builds the app and `server.ts` listens. Keep that split so tests can import `app` without opening a port.
 - `server.ts` binds to `'0.0.0.0'` explicitly. Without it, Render's port probe failed and the deploy timed out after ~15 min while the logs looked fine.

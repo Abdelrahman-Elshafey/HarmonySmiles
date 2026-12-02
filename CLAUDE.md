@@ -8,13 +8,19 @@ Deployed on Render: Web Service (backend), Static Site (frontend) and a free Pos
 ## Commands
 Run everything from `backend/`:
 ```bash
-npm run dev     # tsx watch src/server.ts (tsx type-strips only: run `npx tsc --noEmit` to typecheck)
-npm run build   # tsc -> backend/dist/ (gitignored; Render builds it on every deploy)
-npm start       # node dist/server.js
-npm run seed    # create the first admin: needs ADMIN_USERNAME + ADMIN_PASSWORD env vars
+npm run db:up      # Docker Postgres on 127.0.0.1:5434 (schema applied on first start); db:down · db:logs
+npm run dev        # tsx watch src/server.ts (tsx doesn't type-check: run `npm run typecheck`)
+npm test           # fast tests (*.test.ts): no DB, no Docker
+npm run test:db    # DB tests (*.db.test.ts) against harmonysmiles_test in the Docker Postgres (needs db:up)
+npm run lint       # ESLint, keep it at 0 problems
+npm run typecheck  # tsc over src, tests, seed.ts and the configs (no output)
+npm run build      # tsc -p tsconfig.build.json -> dist/ (gitignored, no tests; Render builds it on deploy)
+npm start          # node dist/server.js
+npm run seed       # create the first admin: needs ADMIN_USERNAME + ADMIN_PASSWORD env vars
 ```
-There are no tests, lint or CI yet (Stage 1 of the plan adds them), so don't invent `npm test` or `npm run lint` until they exist.
-The schema is applied by hand: `psql -f database/schema.sql` (migrations come in Stage 3).
+Docker Desktop must be running for `db:up`/`test:db` (it doesn't auto-start: `C:\Users\HP\AppData\Local\Programs\DockerDesktop\Docker Desktop.exe`). Port 5434 because 5432 is the native Windows Postgres and 5433 is UrConnection's. For local dev, copy `backend/.env.example` to `.env` (it matches the Docker DB).
+Tests freeze clinic time with `setNow()` from `src/test/helpers.ts`. Known audit bugs are written as `it.fails('B1: …')`: when you fix one, turn it into `it`. CI (`.github/workflows/ci.yml`) runs audit, lint, typecheck, both test suites and the build on every push to `dev` or `stage-*` and on every PR.
+The schema is still applied by hand on real DBs: `psql -f database/schema.sql` (migrations come in Stage 3). The Docker DB and the test DB apply it automatically.
 The package is ESM (`"type": "module"`, `"module": "nodenext"`), so relative imports end in `.js`. Don't add `ts-node`: its ESM loader doesn't resolve `.js` back to `.ts`.
 
 ## Env vars (`backend/.env`, gitignored)
@@ -47,5 +53,5 @@ The owner's goal is also **learning**: explain the *why* of each new concept whi
 - `origin` = `Abdelrahman-Elshafey/HarmonySmiles` (the owner's, formerly `BoudiHamed`). `upstream` = `GiovannaMagistrati/HarmonySmiles` (a collaborator's repo, where the marketing-page `feat/*` branches live); never push there or open PRs against it; it and `main` stay untouched until the end of the plan.
 - Commits are authored as **A.Elshafey** only. Never mention Claude or AI in commits or PRs: no `Co-Authored-By`, no "Generated with" line.
 - Code style: single quotes in backend TS, `async`/`await`, short one-line English comments that explain *why*.
-- After changes, run `npx tsc --noEmit` and `npm run build` in `backend/`.
+- After changes, in `backend/`: `npm run lint && npm run typecheck && npm test && npm run test:db && npm run build`. Each change to behavior gets a test.
 - **Docs checklist for every stage**: tick the stage in MASTER_PLAN, mark the fixed items in CODE_AUDIT, and update ARCHITECTURE and this file when they change. Rewrite stale text; don't add notes on top of it.

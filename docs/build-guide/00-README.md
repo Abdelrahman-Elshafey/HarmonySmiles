@@ -49,6 +49,7 @@ Read them in order — each one assumes you've done the previous ones.
 | [11](11-seeding-the-first-admin.md) | Seeding the First Admin | The chicken-and-egg problem of "how do you log in before any admin account exists" |
 | [12](12-wiring-the-frontend.md) | Wiring the Frontend | How the plain-HTML booking form and admin dashboard actually call this API |
 | [13](13-deploying-to-render.md) | Deploying to Render | Taking it from your machine to the public internet, and the four ways that silently fails |
+| [14](14-tests-lint-and-ci.md) | Tests, Lint and CI | The automatic safety net: Vitest + Supertest, a Docker test DB, frozen clinic time, and GitHub Actions |
 
 ## A note on "why," repeated throughout
 

@@ -1,0 +1,68 @@
+# Continuous Integration: GitHub runs these checks on every push to dev or a stage branch, and on
+# every pull request. A red ❌ on a PR means "don't merge yet". Same commands you run locally.
+name: CI
+
+on:
+  push:
+    branches: [dev, "stage-*"]
+  pull_request:
+
+# A new push to the same branch cancels the run still going for the old commit.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# SECURITY: the workflow only needs to read the code.
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: backend # no root package.json: everything runs from backend/
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # A throwaway Postgres just for this run (same major version as backend/docker-compose.yml).
+    # GitHub waits until its health check passes before the steps start.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: harmonysmiles_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d harmonysmiles_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # `npm ci` installs exactly what package-lock.json says, and fails if it is out of sync.
+      - run: npm ci
+      # SECURITY: fail on known high/critical vulnerabilities in what runs in production.
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:db
+        env:
+          TEST_DB_HOST: localhost
+          TEST_DB_PORT: 5432
+          TEST_DB_USER: ci
+          TEST_DB_PASSWORD: ci
+          TEST_DB_NAME: harmonysmiles_test
+      - run: npm run build
