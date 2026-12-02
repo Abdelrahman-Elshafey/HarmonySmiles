@@ -43,7 +43,7 @@ The owner's goal is also **learning**: explain the *why* of each new concept whi
 - Keep the response shape `{ success, message?, data? }`: the frontend depends on it.
 
 ## Working conventions
-- Base every new branch on **`origin/dev`** (`git fetch origin` first), named `stage-XX-name`, with its PR into `dev`. `main` is production. **Ask the owner before every push.** `gh` isn't installed: after a push, give a prefilled compare link `https://github.com/Abdelrahman-Elshafey/HarmonySmiles/compare/dev...<branch>?expand=1`.
+- Base every new branch on **`origin/dev`** (`git fetch origin` first), named `stage-XX-name`, with its PR into `dev`. `main` is production. **Ask the owner before every push, and push only the stage branch itself, never `dev` or `main`.** The owner opens the PR and merges it into `dev`. `gh` isn't installed: after a push, give a prefilled compare link `https://github.com/Abdelrahman-Elshafey/HarmonySmiles/compare/dev...<branch>?expand=1`.
 - `origin` = `Abdelrahman-Elshafey/HarmonySmiles` (the owner's, formerly `BoudiHamed`). `upstream` = `GiovannaMagistrati/HarmonySmiles` (a collaborator's repo, where the marketing-page `feat/*` branches live); never push there unless the owner says so.
 - Commits are authored as **A.Elshafey** only. Never mention Claude or AI in commits or PRs: no `Co-Authored-By`, no "Generated with" line.
 - Code style: single quotes in backend TS, `async`/`await`, short one-line English comments that explain *why*.
