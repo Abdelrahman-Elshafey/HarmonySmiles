@@ -25,6 +25,28 @@ const envSchema = z.object({
 
   // SECURITY: anyone who knows the secret can sign admin tokens. 32+ characters, e.g. `openssl rand -hex 32`.
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters (e.g. openssl rand -hex 32)'),
+
+  // SECURITY (S3): the websites allowed to call the API from a browser, comma-separated, e.g.
+  // "https://harmonysmiles.aelshafey.com". Required in production; unset elsewhere = any origin (local dev).
+  CORS_ORIGINS: z
+    .string()
+    .optional()
+    .transform((value) => {
+      const list = value?.split(',').map((origin) => origin.trim()).filter(Boolean);
+      return list?.length ? list : undefined; // 'CORS_ORIGINS=' (empty) means unset, not "block everyone"
+    })
+    .pipe(z.array(z.url({ protocol: /^https?$/, error: 'CORS_ORIGINS must be URLs such as https://example.com' })).optional())
+    // A browser's Origin header is scheme + host (+ port), never a path or trailing slash: compare like with like.
+    .transform((urls) => urls?.map((url) => new URL(url).origin)),
+
+  // How many reverse proxies sit in front of the API (Caddy on the VPS = 1). Express then takes the
+  // client IP from X-Forwarded-For, which the rate limits count by. Never set it higher than the real
+  // number: anyone could then fake that header and get a fresh limit with every request.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+}).superRefine((config, ctx) => {
+  if (config.NODE_ENV === 'production' && !config.CORS_ORIGINS?.length) {
+    ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: 'CORS_ORIGINS is required in production' });
+  }
 });
 
 export type Env = z.infer<typeof envSchema>;

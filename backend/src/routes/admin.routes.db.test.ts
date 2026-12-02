@@ -1,9 +1,15 @@
 import bcrypt from 'bcrypt';
 import request from 'supertest';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import app from '../app.js';
+import { createApp } from '../app.js';
 import { closePool, query } from '../config/db.js';
 import { MONDAY_9AM_ZURICH, adminAuth, bookingBody, resetTables, setNow } from '../test/helpers.js';
+
+// A fresh app per test: fresh rate-limit counters, so tests can't use up each other's limits.
+let app = createApp();
+beforeEach(() => {
+  app = createApp();
+});
 
 const book = (overrides = {}) => request(app).post('/api/appointments').send(bookingBody(overrides));
 const asAdmin = {

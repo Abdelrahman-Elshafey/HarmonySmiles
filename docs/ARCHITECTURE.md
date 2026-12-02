@@ -33,11 +33,11 @@ backend/
   seed.ts                       # npm run seed: first admin (bcrypt), ON CONFLICT DO NOTHING; not in the build
   src/
     server.ts                   # app.listen(PORT, '0.0.0.0'), graceful shutdown on SIGTERM/SIGINT
-    app.ts                      # pino-http, cors, express.json, /health + /health/db, /api + /api/admin, notFound, errorMiddleware
+    app.ts                      # createApp(): trust proxy, helmet, pino-http, cors (allowlist), express.json, /health + /health/db, routers, notFound, errorMiddleware
     config/env.ts               # the only reader of process.env: loads .env, validates with zod, exits listing every problem
     config/db.ts                # pg Pool, query(), getClient(), withTransaction(), closePool(), checkDatabase(), DATE parser override
-    routes/public.routes.ts     # POST /appointments, GET /available-slots
-    routes/admin.routes.ts      # POST /login, then authMiddleware, then every protected admin route
+    routes/public.routes.ts     # createPublicRouter(): POST /appointments (10/h per IP), GET /available-slots (120/15 min)
+    routes/admin.routes.ts      # createAdminRouter(): POST /login (10 failures/15 min per IP), then authMiddleware, then every protected admin route
     controllers/                # appointments (public), admin, auth: read validated input, call a service, send JSON
     services/
       appointment.service.ts    # booking transaction, slots, admin list/get/delete, STATUS_TRANSITIONS + changeAppointmentStatus(), end-of-day sweep (closeFinishedDays)
@@ -47,6 +47,7 @@ backend/
       validate.middleware.ts    # validate(schema): parses {body, query, params}, replaces them with parsed output
       error.middleware.ts       # notFoundMiddleware (JSON 404); errorMiddleware: ZodError→400, AppError→statusCode, body-parser 4xx kept (bad JSON 400, too large 413), else 500 + req.log.error
       auth.middleware.ts        # Bearer token → req.admin, or 401
+      rateLimit.middleware.ts   # limitRequests({ limit, windowMs, message, onlyFailures }): per-IP limit, 429 via errorMiddleware
       validators/               # zod schemas: appointment, general (slots), login, admin; common.ts = isoDate(), phone
     utils/
       clinicTime.ts             # Europe/Zurich "now", parseISODate() (the only date parser), closed days, booking window, date-range presets
@@ -77,10 +78,10 @@ docs/                           # ARCHITECTURE (this), CODE_AUDIT, MASTER_PLAN, 
 
 ## 3. Request flow
 
-`pino-http` (request id + one log line) → `route` → `validate(schema)` → `controller` → `service` → `db.ts` → Postgres. Any error goes through `next(error)` to `errorMiddleware`. A request that matches no route reaches `notFoundMiddleware` (JSON 404).
+`helmet` (security headers) → `pino-http` (request id + one log line) → `cors` (allowlist) → `route` → rate limit (public routes and login) → `validate(schema)` → `controller` → `service` → `db.ts` → Postgres. Any error goes through `next(error)` to `errorMiddleware`. A request that matches no route reaches `notFoundMiddleware` (JSON 404).
 
 - **Validation**: `validate(schema)` runs `safeParse({ body, query, params })` and, on success, **replaces** them with the parsed output, so coercions such as `z.coerce.number()` take effect. Express 5 makes `req.query` getter-only, so the middleware swaps it with `Object.defineProperty`; plain assignment throws. Every schema is `.strict()`, so unknown keys are rejected (the booking form therefore leaves out empty optional fields).
-- **Errors**: services throw `AppError(message, status)` for expected failures (404 not found, 409 slot taken or too early). `errorMiddleware` is the only place that sets error statuses. Response: `{ success: false, message, errors? }` (`errors` = per-field zod issues `{ path, message }`).
+- **Errors**: services throw `AppError(message, status)` for expected failures (404 not found, 409 slot taken, booking cap reached or a status rule broken, 429 rate limit). `errorMiddleware` is the only place that sets error statuses. Response: `{ success: false, message, errors? }` (`errors` = per-field zod issues `{ path, message }`).
 - **Success responses**: `{ success: true, message?, data? }`. Login is the exception: it returns `{ success, message, token, admin }` at the top level.
 - **Auth**: `admin.routes.ts` registers `POST /login` first, then `adminRouter.use(authMiddleware)`. **Every route added below that line is protected by default.** The JWT payload is `{ adminId, username }`, HS256, valid for 1 day, and is not checked against the DB again (S5).
 - **Transactions**: `withTransaction(fn)` runs `BEGIN`, then `fn(client)`, then `COMMIT`, or `ROLLBACK` and rethrows, and always releases the client. Use it for any multi-statement write.
@@ -136,6 +137,8 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 | Today's slots exclude times that have passed | `generateAvailableSlots` |
 | Slots count as taken only while their appointment is Pending or Confirmed | slot query + the partial index |
 | Same patient = same phone + first name + last name (case-insensitive) + birth year (Q1); anything else is a new patient. A returning patient's new email replaces the old one; an empty email keeps it | `createAppointmentService` (`INSERT … ON CONFLICT … DO UPDATE`) + `unique_patient_identity` |
+| At most **2 upcoming** (Pending/Confirmed, not started) bookings per phone, counted over every patient on it (Q3). An advisory lock per phone makes the count race-safe | `assertBookingCapNotReached` in `appointment.service.ts` |
+| Per-IP limits: booking 10/hour, slots 120/15 min, failed logins 10/15 min | `routes/*.routes.ts` + `limitRequests` |
 | Phones are stored as `+` and 10–15 digits: `00` becomes `+`, spaces, dashes, dots and `(0)` are dropped, a number without a country code is rejected | `utils/phone.ts`, `validators/common.ts`, DB `check_phone_format` |
 | After an appointment's **day** has ended: Confirmed → NoShow, Pending → Cancelled (Q2). Applied lazily before each admin read (no cron), so a patient in the chair is never flagged | `closeFinishedDays` |
 | Allowed status changes, incl. "complete/no-show only once started" and "confirm only while the day lasts" | `STATUS_TRANSITIONS` |
@@ -155,17 +158,20 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 
 | Suite | Files | Needs | What it covers |
 |---|---|---|---|
-| `npm test` | `src/**/*.test.ts` | nothing | slots, clinic time, zod schemas, HTTP answers that never reach a service (validation, auth, bad JSON, health) |
-| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient identity (Q1: family on one phone, case-insensitive names, normalized phones, email update), the clinic-year MRN, the trimmed booking response, login, admin list/delete, every status-transition rule (incl. 404 vs 409), the end-of-day sweep (Q2), patient profile split by time, patient order, the migrator (re-run, edited/deleted/failing migrations), every DB constraint |
+| `npm test` | `src/**/*.test.ts` | nothing | slots, clinic time, zod schemas, config, HTTP answers that never reach a service (validation, auth, bad JSON, health, security headers, CORS, rate limits incl. proxy IPs) |
+| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient identity (Q1: family on one phone, case-insensitive names, normalized phones, email update), the clinic-year MRN, the trimmed booking response, the 2-booking cap (incl. family and a lock-proven race test), login, admin list/delete, every status-transition rule (incl. 404 vs 409), the end-of-day sweep (Q2), patient profile split by time, patient order, the migrator (re-run, edited/deleted/failing migrations), every DB constraint |
 
 - Time is frozen with `setNow(isoUtc)`, which fakes `Date` only. The default is `MONDAY_9AM_ZURICH` (Mon 2 March 2026, 09:00 Zurich).
 - Known audit bugs are `it.fails('B…: <correct behavior>')`. They pass while the bug exists; after the fix, turn them into `it`. Currently: none.
 - The DB suite resets with `TRUNCATE … RESTART IDENTITY` before each test, so ids and MRNs start at 1.
+- Every test file builds a fresh app (`app = createApp()` in `beforeEach`), so rate-limit counters never leak between tests. `createApp({ corsOrigins, trustProxyHops })` overrides `env` for tests.
 - Why the suite looks like this: [build-guide Part 14](build-guide/14-tests-lint-and-ci.md).
 
 ## 9. Conventions and gotchas
 - ESM + `nodenext`: relative imports end in `.js`. Run with `tsx` (dev) or `node dist` (prod), never `ts-node`.
-- `app.ts` builds the app and `server.ts` listens. Keep that split so tests can import `app` without opening a port.
+- `app.ts` exports `createApp()` and `server.ts` calls it once and listens. Keep that split so tests can build apps without opening a port. Routers are factories too: rate-limit counters live inside them.
+- `TRUST_PROXY_HOPS` must equal the real number of proxies (1 behind Caddy). Too low: every visitor shares Caddy's IP and one rate limit. Too high: anyone can fake `X-Forwarded-For` and reset their limit.
+- Rate-limit counters are in memory: correct for one API process. Several processes would need a shared store (e.g. Redis).
 - `server.ts` binds to `'0.0.0.0'` explicitly. Without it, Render's port probe failed and the deploy timed out after ~15 min while the logs looked fine.
 - Configuration is validated once, at import of `config/env.ts`, before anything else runs. A missing or short `JWT_SECRET` (or any missing `DB_*`) stops the server at startup with a list of every problem, never later inside a request.
 - An idle DB connection that breaks is logged and replaced by the pool. The API keeps running (it used to `process.exit(1)`).

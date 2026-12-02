@@ -1,62 +1,91 @@
 import { randomUUID } from 'node:crypto';
-import express from 'express';
+import express, { type Express } from 'express';
 import cors from 'cors';
+import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
-import { publicRouter } from './routes/public.routes.js';
-import { adminRouter } from './routes/admin.routes.js';
+import { createPublicRouter } from './routes/public.routes.js';
+import { createAdminRouter } from './routes/admin.routes.js';
 import { errorMiddleware, notFoundMiddleware } from './middlewares/error.middleware.js';
 import { checkDatabase } from './config/db.js';
 import { logger } from './utils/logger.js';
+import { env } from './config/env.js';
 
-const app = express();
+/**
+ * Builds a new app. A factory instead of one shared app, so every test gets fresh rate-limit
+ * counters (and can pass options instead of env); server.ts calls it once. Order: proxy and security headers, logging, CORS, body
+ * parsing, health checks, routes, 404, error handler.
+ */
+interface AppOptions {
+  /** Default: env.CORS_ORIGINS (undefined = any origin). */
+  corsOrigins?: string[] | undefined;
+  /** Default: env.TRUST_PROXY_HOPS. */
+  trustProxyHops?: number;
+}
 
-// One log line per request (method, url, status, time), each with an id. The id is also sent back
-// as X-Request-Id, so an error a user reports can be matched to its log line.
-app.use(
-  pinoHttp({
-    logger,
-    genReqId: (req, res) => {
-      const id = randomUUID();
-      res.setHeader('X-Request-Id', id);
-      return id;
-    },
-    // Health checks run every few seconds: logging them would bury the real requests.
-    autoLogging: { ignore: (req) => req.url?.startsWith('/health') ?? false },
-    // Log only what helps debugging. Full headers would repeat on every line and include the token.
-    serializers: {
-      req: (req: { id: string; method: string; url: string; remoteAddress?: string }) => ({
-        id: req.id,
-        method: req.method,
-        url: req.url,
-        ip: req.remoteAddress,
-      }),
-      res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
-    },
-  }),
-);
-app.use(cors());
-app.use(express.json());
+export const createApp = ({
+  corsOrigins = env.CORS_ORIGINS,
+  trustProxyHops = env.TRUST_PROXY_HOPS,
+}: AppOptions = {}): Express => {
+  const app = express();
 
-// Liveness: the process runs. Cheap, never touches the DB (what a platform's health check polls).
-app.get('/health', (_req, res) => {
-  res.status(200).json({ status: 'ok' });
-});
+  // Behind Caddy, req.ip would be Caddy's own address; this tells Express how many proxy hops to
+  // trust when reading X-Forwarded-For (0 locally, 1 on the VPS). The rate limits count by req.ip.
+  app.set('trust proxy', trustProxyHops);
 
-// Readiness: the API can actually reach Postgres. 503 = running, but can't do useful work.
-app.get('/health/db', async (_req, res) => {
-  try {
-    await checkDatabase();
-    res.status(200).json({ status: 'ok', db: 'up' });
-  } catch {
-    res.status(503).json({ status: 'error', db: 'down' });
-  }
-});
+  // SECURITY (S8): protective headers (nosniff, no framing, no X-Powered-By, ...). HSTS is left to
+  // Caddy, which knows whether the site is really on HTTPS.
+  app.use(helmet({ strictTransportSecurity: false }));
 
-app.use('/api', publicRouter);
-app.use('/api/admin', adminRouter);
+  // One log line per request (method, url, status, time), each with an id. The id is also sent back
+  // as X-Request-Id, so an error a user reports can be matched to its log line.
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: (req, res) => {
+        const id = randomUUID();
+        res.setHeader('X-Request-Id', id);
+        return id;
+      },
+      // Health checks run every few seconds: logging them would bury the real requests.
+      autoLogging: { ignore: (req) => req.url?.startsWith('/health') ?? false },
+      // Log only what helps debugging. Full headers would repeat on every line and include the token.
+      serializers: {
+        req: (req: { id: string; method: string; url: string; remoteAddress?: string }) => ({
+          id: req.id,
+          method: req.method,
+          url: req.url,
+          ip: req.remoteAddress,
+        }),
+        res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+      },
+    }),
+  );
+  // SECURITY (S3): only the clinic's own website may call the API from a browser. CORS doesn't
+  // stop curl or scripts (the rate limits do that); it stops other sites using a visitor's browser.
+  app.use(cors(corsOrigins ? { origin: corsOrigins } : {}));
+  app.use(express.json());
 
-// Order matters: unknown routes become a 404 error, then every error is answered as JSON.
-app.use(notFoundMiddleware);
-app.use(errorMiddleware);
+  // Liveness: the process runs. Cheap, never touches the DB (what a platform's health check polls).
+  app.get('/health', (_req, res) => {
+    res.status(200).json({ status: 'ok' });
+  });
 
-export default app;
+  // Readiness: the API can actually reach Postgres. 503 = running, but can't do useful work.
+  app.get('/health/db', async (_req, res) => {
+    try {
+      await checkDatabase();
+      res.status(200).json({ status: 'ok', db: 'up' });
+    } catch {
+      res.status(503).json({ status: 'error', db: 'down' });
+    }
+  });
+
+  app.use('/api', createPublicRouter());
+  app.use('/api/admin', createAdminRouter());
+
+  // Order matters: unknown routes become a 404 error, then every error is answered as JSON.
+  app.use(notFoundMiddleware);
+  app.use(errorMiddleware);
+
+  return app;
+};

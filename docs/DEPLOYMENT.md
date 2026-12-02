@@ -21,7 +21,7 @@ A **free Render Postgres expires 30 days after it is created**. After a 14-day g
 - **Health Check Path**: `/health`.
 
 ## 3. Backend env vars (Render → Web Service → Environment)
-`.env` never reaches Render, so add each var by hand: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSL=true` (required for managed Postgres; local dev doesn't need it, so it's easy to forget), `JWT_SECRET` (32+ characters), and `NODE_ENV=production` (JSON logs). A missing or invalid var stops the server at startup, and the log lists each problem (`config/env.ts`).
+`.env` never reaches Render, so add each var by hand: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSL=true` (required for managed Postgres; local dev doesn't need it, so it's easy to forget), `JWT_SECRET` (32+ characters), `NODE_ENV=production` (JSON logs), `CORS_ORIGINS` (the frontend's address, e.g. `https://harmonysmiles.aelshafey.com`; **required in production**) and `TRUST_PROXY_HOPS=1` (one proxy in front of the API: Render's, or Caddy on the VPS; without it every visitor shares one rate limit). A missing or invalid var stops the server at startup, and the log lists each problem (`config/env.ts`).
 **Don't set `PORT`**: Render injects its own, and `server.ts` reads it.
 
 ## 4. Failure modes already seen

@@ -1,12 +1,20 @@
 import request from 'supertest';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import app from '../app.js';
-import { closePool, query } from '../config/db.js';
+import { createApp } from '../app.js';
+import { closePool, getClient, query } from '../config/db.js';
 import { MONDAY_9AM_ZURICH, bookingBody, resetTables, setNow } from '../test/helpers.js';
+
+// A fresh app per test: fresh rate-limit counters, so tests can't use up each other's limits.
+let app = createApp();
+beforeEach(() => {
+  app = createApp();
+});
 
 const book = (overrides = {}) => request(app).post('/api/appointments').send(bookingBody(overrides));
 const countPatients = async (): Promise<number> =>
   Number((await query<{ n: string }>('SELECT count(*) AS n FROM patients')).rows[0]?.n);
+const countAppointments = async (): Promise<number> =>
+  Number((await query<{ n: string }>('SELECT count(*) AS n FROM appointments')).rows[0]?.n);
 
 describe('public booking (database)', () => {
   beforeEach(async () => {
@@ -110,7 +118,8 @@ describe('public booking (database)', () => {
     await book({ email: 'new@example.com', appointment_time: '11:00:00' });
     expect((await patients())[0]?.email).toBe('new@example.com');
 
-    await book({ email: '', appointment_time: '11:30:00' });
+    await query(`UPDATE appointments SET status = 'Cancelled' WHERE id = 1`); // stay under the 2-booking cap
+    expect((await book({ email: '', appointment_time: '11:30:00' })).status).toBe(201);
     expect((await patients())[0]?.email).toBe('new@example.com');
   });
 
@@ -140,6 +149,60 @@ describe('public booking (database)', () => {
     const res = await book({ visit_reason: 'x'.repeat(300) });
     expect(res.status).toBe(400);
     expect(res.body.errors[0].message).toBe('Visit reason must be at most 255 characters');
+  });
+
+  const CAP_MESSAGE =
+    'This phone number already has 2 upcoming appointments. Please call the clinic to book another one.';
+
+  it('Q3: a phone can hold 2 upcoming bookings; the third is a 409', async () => {
+    expect((await book()).status).toBe(201);
+    expect((await book({ appointment_time: '11:00:00' })).status).toBe(201);
+
+    const third = await book({ appointment_time: '12:00:00' });
+    expect(third).toMatchObject({ status: 409, body: { success: false, message: CAP_MESSAGE } });
+    expect(await countAppointments()).toBe(2);
+  });
+
+  it('Q3: the cap counts the whole phone, so a family member is not a way around it', async () => {
+    await book();
+    await book({ first_name: 'Lukas', birth_year: 2015, appointment_time: '11:00:00' });
+
+    expect((await book({ first_name: 'Mia', birth_year: 2018, appointment_time: '12:00:00' })).status).toBe(409);
+  });
+
+  it('Q3: cancelled and already-started appointments free up the cap', async () => {
+    await book();
+    await book({ appointment_time: '11:00:00' });
+    await query(`UPDATE appointments SET status = 'Cancelled' WHERE id = 1`);
+    expect((await book({ appointment_time: '12:00:00' })).status).toBe(201);
+
+    setNow('2026-03-03T10:05:00Z'); // Tue 11:05 Zurich: the 11:00 one has started
+    expect((await book({ appointment_time: '16:00:00' })).status).toBe(201);
+  });
+
+  it('Q3: a booking waits for another one on the same phone to finish, then counts it', async () => {
+    await book(); // 1 upcoming booking
+    // Another booking for the same phone is mid-transaction: it holds the phone's lock and has
+    // inserted the 2nd appointment, but hasn't committed yet.
+    const other = await getClient();
+    await other.query('BEGIN');
+    await other.query(`SELECT pg_advisory_xact_lock(1, hashtext('+41791234567'))`);
+    await other.query(
+      `INSERT INTO appointments (patient_id, appointment_date, appointment_time) VALUES (1, '2026-03-03', '11:00:00')`
+    );
+
+    let settled = false;
+    const pending = book({ appointment_time: '12:00:00' }).then((res) => {
+      settled = true;
+      return res;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(settled).toBe(false); // without the lock it would have counted 1 and been booked by now
+
+    await other.query('COMMIT');
+    other.release();
+    expect((await pending).status).toBe(409); // after the commit it sees 2
+    expect(await countAppointments()).toBe(2);
   });
 
   it("an empty email ('') is stored as NULL", async () => {
