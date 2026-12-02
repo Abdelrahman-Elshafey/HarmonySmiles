@@ -30,8 +30,13 @@ export const bookingBody = (overrides: Partial<CreateAppointmentDTO> = {}): Crea
   ...overrides,
 });
 
-/** A valid admin Bearer header. auth.middleware only verifies the signature, it doesn't hit the DB. */
+/** A Bearer header for admin id 1. The auth middleware also checks the admin exists: call createTestAdmin() first. */
 export const adminAuth = (): string => `Bearer ${signToken({ adminId: 1, username: 'tester' })}`;
+
+/** DB tests: the admin that adminAuth()'s token belongs to (id 1 after resetTables). The hash is never checked. */
+export const createTestAdmin = async (): Promise<void> => {
+  await query("INSERT INTO admins (username, password_hash) VALUES ('tester', 'not-a-real-hash')");
+};
 
 /** DB tests: empty every table and restart the ids at 1 (so MRNs and ids are predictable). */
 export const resetTables = async (): Promise<void> => {

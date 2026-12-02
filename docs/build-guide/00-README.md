@@ -55,6 +55,7 @@ Read them in order — each one assumes you've done the previous ones.
 | [17](17-booking-correctness.md) | Booking Correctness | Real dates and slots only, one canonical phone, patient identity (phone + name + birth year) with an expression index and `ON CONFLICT … DO UPDATE`, and returning less |
 | [18](18-admin-workflow-rules.md) | Admin Workflow Rules | A status-transition table, rules inside the `UPDATE`'s `WHERE` (no check-then-write race), 404 vs 409, and an end-of-day sweep |
 | [19](19-abuse-protection.md) | Abuse Protection | Rate limits and the proxy IP problem, a per-phone booking cap made race-safe with an advisory lock (and a test that proves it), CORS, security headers, and an app factory |
+| [20](20-admin-auth.md) | Admin Auth | Why a JWT can't be logged out, an 8-hour token, checking on every request that the admin still exists, and validating the token's payload |
 
 ## A note on "why," repeated throughout
 

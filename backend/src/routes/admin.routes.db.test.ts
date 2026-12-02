@@ -3,7 +3,8 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../app.js';
 import { closePool, query } from '../config/db.js';
-import { MONDAY_9AM_ZURICH, adminAuth, bookingBody, resetTables, setNow } from '../test/helpers.js';
+import { MONDAY_9AM_ZURICH, adminAuth, bookingBody, createTestAdmin, resetTables, setNow } from '../test/helpers.js';
+import { signToken } from '../utils/jwt.js';
 
 // A fresh app per test: fresh rate-limit counters, so tests can't use up each other's limits.
 let app = createApp();
@@ -44,9 +45,49 @@ describe('admin login (database)', () => {
   });
 });
 
+describe('admin session (database)', () => {
+  beforeEach(async () => {
+    await resetTables();
+    await createTestAdmin();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('a valid token of an existing admin passes auth and reaches validation (bad filter -> 400)', async () => {
+    expect((await asAdmin.get('/api/admin/appointments?status=Lost')).status).toBe(400);
+    expect((await asAdmin.get('/api/admin/appointments/abc')).status).toBe(400);
+  });
+
+  it('S5: the token of a deleted admin stops working at once (401)', async () => {
+    expect((await asAdmin.get('/api/admin/appointments')).status).toBe(200);
+
+    await query('DELETE FROM admins WHERE id = 1');
+    const res = await asAdmin.get('/api/admin/appointments');
+
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ success: false, message: 'Invalid or expired session.' });
+  });
+
+  it('S5: a token lasts 8 hours, not a day', async () => {
+    setNow(MONDAY_9AM_ZURICH);
+    const auth = adminAuth();
+
+    setNow('2026-03-02T15:59:00Z'); // 7 h 59 min later
+    expect((await request(app).get('/api/admin/appointments').set('Authorization', auth)).status).toBe(200);
+
+    setNow('2026-03-02T16:01:00Z'); // 8 h 1 min later
+    expect((await request(app).get('/api/admin/appointments').set('Authorization', auth)).status).toBe(401);
+  });
+
+  it('a validly signed token with an unexpected payload is refused (401)', async () => {
+    const odd = signToken({ adminId: 'one', username: 'tester' } as unknown as { adminId: number; username: string });
+    expect((await request(app).get('/api/admin/appointments').set('Authorization', `Bearer ${odd}`)).status).toBe(401);
+  });
+});
+
 describe('admin appointments and patients (database)', () => {
   beforeEach(async () => {
     await resetTables();
+    await createTestAdmin();
     setNow(MONDAY_9AM_ZURICH);
     await book({ appointment_time: '11:00:00' });
     await book({ appointment_time: '10:00:00', phone: '+41798888888', first_name: 'Marco' });

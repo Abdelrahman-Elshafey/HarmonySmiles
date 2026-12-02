@@ -42,18 +42,18 @@ backend/
     services/
       appointment.service.ts    # booking transaction, slots, admin list/get/delete, STATUS_TRANSITIONS + changeAppointmentStatus(), end-of-day sweep (closeFinishedDays)
       patient.service.ts        # patient list + one patient (age derived from birth_year)
-      auth.service.ts           # login: bcrypt compare (dummy hash when the user doesn't exist), sign JWT
+      auth.service.ts           # login: bcrypt compare (dummy hash when the user doesn't exist), sign JWT; find admin by id
     middlewares/
       validate.middleware.ts    # validate(schema): parses {body, query, params}, replaces them with parsed output
       error.middleware.ts       # notFoundMiddleware (JSON 404); errorMiddleware: ZodError→400, AppError→statusCode, body-parser 4xx kept (bad JSON 400, too large 413), else 500 + req.log.error
-      auth.middleware.ts        # Bearer token → req.admin, or 401
+      auth.middleware.ts        # Bearer token + admin still in the DB → req.admin, or 401
       rateLimit.middleware.ts   # limitRequests({ limit, windowMs, message, onlyFailures }): per-IP limit, 429 via errorMiddleware
       validators/               # zod schemas: appointment, general (slots), login, admin; common.ts = isoDate(), phone
     utils/
       clinicTime.ts             # Europe/Zurich "now", parseISODate() (the only date parser), closed days, booking window, date-range presets
       generateSlots.ts          # CLINIC_SLOT_TIMES (every bookable time) + pure: free slots for a date, given the booked times
       phone.ts                  # normalizePhone(): '0041 79…' / '+41 (0)79…' → '+4179…'; PHONE_PATTERN
-      jwt.ts                    # signToken / verifyToken, HS256, 1 day
+      jwt.ts                    # signToken / verifyToken, HS256, 8 hours, payload checked with zod
       logger.ts                 # pino: JSON in production, pino-pretty in development, silent in tests
       shutdown.ts               # createShutdown(): close server, then pool, then exit; forced exit after 10 s
       AppError.ts               # Error + statusCode
@@ -83,7 +83,7 @@ docs/                           # ARCHITECTURE (this), CODE_AUDIT, MASTER_PLAN, 
 - **Validation**: `validate(schema)` runs `safeParse({ body, query, params })` and, on success, **replaces** them with the parsed output, so coercions such as `z.coerce.number()` take effect. Express 5 makes `req.query` getter-only, so the middleware swaps it with `Object.defineProperty`; plain assignment throws. Every schema is `.strict()`, so unknown keys are rejected (the booking form therefore leaves out empty optional fields).
 - **Errors**: services throw `AppError(message, status)` for expected failures (404 not found, 409 slot taken, booking cap reached or a status rule broken, 429 rate limit). `errorMiddleware` is the only place that sets error statuses. Response: `{ success: false, message, errors? }` (`errors` = per-field zod issues `{ path, message }`).
 - **Success responses**: `{ success: true, message?, data? }`. Login is the exception: it returns `{ success, message, token, admin }` at the top level.
-- **Auth**: `admin.routes.ts` registers `POST /login` first, then `adminRouter.use(authMiddleware)`. **Every route added below that line is protected by default.** The JWT payload is `{ adminId, username }`, HS256, valid for 1 day, and is not checked against the DB again (S5).
+- **Auth**: `admin.routes.ts` registers `POST /login` first, then `adminRouter.use(authMiddleware)`. **Every route added below that line is protected by default.** The JWT payload is `{ adminId, username }`, HS256, valid for 8 hours, and checked with zod. On every request `authMiddleware` also looks the admin up by id: a deleted admin's token gets a 401 at once, and `req.admin` comes from the DB row. A DB error there is a 500, not a 401. A password change doesn't end existing sessions (S5, v2).
 - **Transactions**: `withTransaction(fn)` runs `BEGIN`, then `fn(client)`, then `COMMIT`, or `ROLLBACK` and rethrows, and always releases the client. Use it for any multi-statement write.
 
 ## 4. API
