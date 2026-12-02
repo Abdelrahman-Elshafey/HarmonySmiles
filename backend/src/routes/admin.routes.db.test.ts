@@ -103,6 +103,17 @@ describe('admin appointments and patients (database)', () => {
     expect(res.body.data[0]).toMatchObject({ first_name: 'Marco', medical_record_number: expect.any(String) });
   });
 
+  it('S11: admin responses carry exactly the named columns, nothing more', async () => {
+    const fields = ['id', 'patient_id', 'appointment_date', 'appointment_time', 'visit_reason', 'notes', 'status', 'created_at', 'updated_at'];
+    const withPatient = [...fields, 'first_name', 'last_name', 'phone', 'medical_record_number'];
+
+    expect(Object.keys((await asAdmin.get('/api/admin/appointments')).body.data[0]).sort()).toEqual([...withPatient].sort());
+    expect(Object.keys((await asAdmin.get('/api/admin/appointments/1')).body.data).sort()).toEqual([...withPatient].sort());
+    expect(Object.keys((await asAdmin.patch('/api/admin/appointments/1/cancel')).body.data).sort()).toEqual([...fields].sort());
+    const profile = (await asAdmin.get('/api/admin/patients/1')).body.data;
+    expect(Object.keys(profile.upcomingAppointments[0]).sort()).toEqual([...fields].sort());
+  });
+
   it('confirm sets Confirmed; an unknown id is a 404', async () => {
     expect((await asAdmin.patch('/api/admin/appointments/1/confirm')).body.data.status).toBe('Confirmed');
     expect((await asAdmin.patch('/api/admin/appointments/999/confirm')).status).toBe(404);
@@ -137,6 +148,14 @@ describe('admin appointments and patients (database)', () => {
 
     expect(await status(1)).toBe('NoShow'); // confirmed, never closed by the clinic
     expect(await status(2)).toBe('Cancelled'); // never confirmed
+  });
+
+  it('B18: a status change applies the end-of-day rule itself, without waiting for a read', async () => {
+    setNow('2026-03-04T08:00:00Z'); // Wed: yesterday's Pending appointment is already Cancelled under Q2
+    const res = await asAdmin.patch('/api/admin/appointments/2/complete');
+
+    expect(res.status).toBe(409);
+    expect(await status(2)).toBe('Cancelled');
   });
 
   it('Q2: the sweep leaves statuses the clinic already set alone', async () => {
@@ -210,9 +229,11 @@ describe('admin appointments and patients (database)', () => {
     expect((await asAdmin.patch('/api/admin/appointments/1/confirm')).body.message)
       .toBe('Cannot confirm an appointment that is Confirmed');
 
-    setNow('2026-03-04T08:00:00Z'); // Wednesday; appointment 2 (Tuesday) is still Pending: no read has swept it
+    // Wednesday: the status change runs the end-of-day sweep first (B18), so Tuesday's Pending
+    // appointment is already Cancelled. (The 'dayNotOver' rule stays in the UPDATE as a backstop.)
+    setNow('2026-03-04T08:00:00Z');
     expect((await asAdmin.patch('/api/admin/appointments/2/confirm')).body.message)
-      .toBe('Cannot confirm an appointment whose day has already passed');
+      .toBe('Cannot confirm an appointment that is Cancelled');
   });
 
   it('complete and no-show can correct each other (a wrong click)', async () => {

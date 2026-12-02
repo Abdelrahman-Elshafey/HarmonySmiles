@@ -42,4 +42,5 @@ $env:DB_HOST="<external host>"; $env:DB_USER="..."; $env:DB_PASSWORD="..."; $env
 $env:ADMIN_USERNAME="..."; $env:ADMIN_PASSWORD="..."   # 12+ characters
 npm run seed
 ```
+`seed.ts` loads the app's config (`config/env.ts`), which requires a `JWT_SECRET` of 32+ characters even though the seed never uses it. A local `.env` supplies one; without a `.env`, also set `$env:JWT_SECRET` to any 32+ character value for this session.
 Close the terminal afterwards so the secrets don't stay in that session.

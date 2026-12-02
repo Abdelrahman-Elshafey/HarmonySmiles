@@ -52,15 +52,34 @@ export const checkDatabase = async (): Promise<void> => {
 export const withTransaction = async <T>(fn: (client: PoolClient) => Promise<T>): Promise<T> => {
   const client = await getClient();
 
+  // R10: while a client is checked out, the pool stops listening for its errors. If the connection
+  // drops between queries (a DB restart), the client emits 'error', and an 'error' event nobody
+  // listens to crashes the whole process. The failed query or ROLLBACK below reports it anyway.
+  const onConnectionError = (err: Error) => logger.warn({ err }, 'database connection lost during a transaction');
+  client.on('error', onConnectionError);
+  // Healthy clients go back to the pool, so remove the listener or they'd pile up with each reuse.
+  const releaseHealthy = () => {
+    client.removeListener('error', onConnectionError);
+    client.release();
+  };
+
   try {
     await client.query('BEGIN');
     const result = await fn(client);
     await client.query('COMMIT');
+    releaseHealthy();
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+      releaseHealthy();
+    } catch (rollbackError) {
+      // R9: the connection itself is broken (e.g. the DB restarted). Passing an error to release()
+      // destroys the client instead of handing it to the next request, and we rethrow the
+      // original error below: it says what went wrong, the ROLLBACK failure is only a symptom.
+      logger.warn({ err: rollbackError }, 'ROLLBACK failed, discarding the connection');
+      client.release(rollbackError instanceof Error ? rollbackError : true);
+    }
     throw error;
-  } finally {
-    client.release();
   }
 };

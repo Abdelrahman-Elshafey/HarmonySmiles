@@ -1,3 +1,4 @@
+import { pino } from 'pino';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
@@ -113,6 +114,15 @@ describe('app (no database)', () => {
     for (let i = 0; i < 10; i++) await login('203.0.113.1');
     expect((await login('203.0.113.1')).status).toBe(429);
     expect((await login('203.0.113.2')).status).toBe(400); // another client, its own counter
+  });
+
+  it("R8: behind a proxy, the request log shows the client's IP, not the proxy's", async () => {
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, { write: (line: string) => lines.push(line) });
+    await request(createApp({ trustProxyHops: 1, logger })).get('/api/nope').set('X-Forwarded-For', '203.0.113.7');
+
+    const entry = JSON.parse(lines.find((line) => line.includes('request completed')) ?? '{}');
+    expect(entry.req.ip).toBe('203.0.113.7');
   });
 
   it('S1: without a trusted proxy, a faked X-Forwarded-For does not reset the limit', async () => {

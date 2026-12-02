@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import express, { type Express } from 'express';
+import express, { type Express, type Request } from 'express';
+import type { Logger } from 'pino';
 import cors from 'cors';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
@@ -7,7 +8,7 @@ import { createPublicRouter } from './routes/public.routes.js';
 import { createAdminRouter } from './routes/admin.routes.js';
 import { errorMiddleware, notFoundMiddleware } from './middlewares/error.middleware.js';
 import { checkDatabase } from './config/db.js';
-import { logger } from './utils/logger.js';
+import { logger as appLogger } from './utils/logger.js';
 import { env } from './config/env.js';
 
 /**
@@ -20,11 +21,14 @@ interface AppOptions {
   corsOrigins?: string[] | undefined;
   /** Default: env.TRUST_PROXY_HOPS. */
   trustProxyHops?: number;
+  /** Default: the app's logger (silent in tests). A test passes its own to read the log lines. */
+  logger?: Logger;
 }
 
 export const createApp = ({
   corsOrigins = env.CORS_ORIGINS,
   trustProxyHops = env.TRUST_PROXY_HOPS,
+  logger = appLogger,
 }: AppOptions = {}): Express => {
   const app = express();
 
@@ -50,11 +54,13 @@ export const createApp = ({
       autoLogging: { ignore: (req) => req.url?.startsWith('/health') ?? false },
       // Log only what helps debugging. Full headers would repeat on every line and include the token.
       serializers: {
-        req: (req: { id: string; method: string; url: string; remoteAddress?: string }) => ({
+        // R8: req.raw.ip is Express's client IP, which honors 'trust proxy'. remoteAddress would be
+        // the socket's peer: behind Caddy, that's Caddy for every request.
+        req: (req: { id: string; method: string; url: string; raw: Request }) => ({
           id: req.id,
           method: req.method,
           url: req.url,
-          ip: req.remoteAddress,
+          ip: req.raw.ip,
         }),
         res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
       },

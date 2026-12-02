@@ -18,6 +18,14 @@ import {
   hasAppointmentDateTimePassed,
 } from '../utils/clinicTime.js';
 
+// S11 (standing rule 4): name the columns sent to the dashboard instead of `*`, so a column added
+// later (an internal flag, an audit field) can't leak into responses without anyone deciding it.
+const APPOINTMENT_FIELDS = [
+  'id', 'patient_id', 'appointment_date', 'appointment_time', 'visit_reason', 'notes', 'status', 'created_at', 'updated_at',
+];
+const APPOINTMENT_COLUMNS = APPOINTMENT_FIELDS.join(', ');
+const APPOINTMENT_COLUMNS_A = APPOINTMENT_FIELDS.map((field) => `a.${field}`).join(', ');
+
 // Who a booking belongs to (Q1): same phone + first name + last name + birth year = the same patient
 // (names compared case-insensitively), otherwise a new patient. One statement does both cases:
 // INSERT, or on conflict with unique_patient_identity, UPDATE. Either way RETURNING gives the id,
@@ -177,7 +185,7 @@ export const listAppointmentsService = async (filters: ListAppointmentsFilters):
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const result = await query<AppointmentWithPatient>(
-    `SELECT a.*, p.first_name, p.last_name, p.phone, p.medical_record_number
+    `SELECT ${APPOINTMENT_COLUMNS_A}, p.first_name, p.last_name, p.phone, p.medical_record_number
      FROM appointments a
      JOIN patients p ON p.id = a.patient_id
      ${whereClause}
@@ -198,7 +206,7 @@ export const listAppointmentsByPatientIdService = async (patientId: number): Pro
   await closeFinishedDays();
 
   const result = await query<Appointment>(
-    `SELECT * FROM appointments WHERE patient_id = $1 ORDER BY appointment_date, appointment_time`,
+    `SELECT ${APPOINTMENT_COLUMNS} FROM appointments WHERE patient_id = $1 ORDER BY appointment_date, appointment_time`,
     [patientId]
   );
 
@@ -215,7 +223,7 @@ export const getAppointmentByIdService = async (id: number): Promise<Appointment
   await closeFinishedDays();
 
   const result = await query<AppointmentWithPatient>(
-    `SELECT a.*, p.first_name, p.last_name, p.phone, p.medical_record_number
+    `SELECT ${APPOINTMENT_COLUMNS_A}, p.first_name, p.last_name, p.phone, p.medical_record_number
      FROM appointments a
      JOIN patients p ON p.id = a.patient_id
      WHERE a.id = $1`,
@@ -245,6 +253,7 @@ interface Transition {
 // disabled <option>s are only UX: anyone can send the PATCH by hand. Cancelled is final.
 // complete <-> no-show are allowed from each other, so an admin can correct a wrong click.
 export const STATUS_TRANSITIONS: Record<StatusAction, Transition> = {
+  // 'dayNotOver' is a backstop: the sweep before each change already cancels a past day's Pending.
   confirm: { to: 'Confirmed', from: ['Pending'], when: 'dayNotOver', verb: 'confirm' },
   cancel: { to: 'Cancelled', from: ['Pending', 'Confirmed'], verb: 'cancel' },
   complete: { to: 'Completed', from: ['Pending', 'Confirmed', 'NoShow'], when: 'started', verb: 'complete' },
@@ -257,6 +266,9 @@ export const STATUS_TRANSITIONS: Record<StatusAction, Transition> = {
  * Only when no row matched do we look at the row, to tell 404 (no such id) from 409 (rule broken).
  */
 export const changeAppointmentStatus = async (id: number, action: StatusAction): Promise<Appointment> => {
+  // B18: apply Q2 first, so the answer doesn't depend on whether someone loaded the dashboard before.
+  await closeFinishedDays();
+
   const rule = STATUS_TRANSITIONS[action];
   const { date, time } = getClinicNowDateTime();
 
@@ -273,7 +285,7 @@ export const changeAppointmentStatus = async (id: number, action: StatusAction):
   const result = await query<Appointment>(
     `UPDATE appointments SET status = $2
      WHERE id = $1 AND status = ANY($3::text[]) ${timeCondition}
-     RETURNING *`, // updated_at: DB trigger
+     RETURNING ${APPOINTMENT_COLUMNS}`, // updated_at: DB trigger
     params
   );
   const [updated] = result.rows;

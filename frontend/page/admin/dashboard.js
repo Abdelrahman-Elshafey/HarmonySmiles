@@ -22,9 +22,8 @@ function hideError() {
   errorBox.classList.add("d-none");
 }
 
-// appointment_date is a UTC-midnight timestamp representing a calendar date
-// with no time-of-day meaning — format it in UTC so it never shifts a day
-// depending on the viewer's own timezone.
+// appointment_date is a plain 'YYYY-MM-DD' calendar date. new Date('YYYY-MM-DD') reads it as UTC
+// midnight, so format it in UTC too: it never shifts a day in the viewer's own time zone.
 function formatDate(dateString) {
   return new Date(dateString).toLocaleDateString("en-GB", {
     day: "2-digit",

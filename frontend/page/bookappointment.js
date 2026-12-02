@@ -15,17 +15,31 @@ const errorBox = document.getElementById('bookingError');
 
 const WEEKEND_DAYS = [0, 6]; // Sunday, Saturday
 
-// Today (browser-local) as a UX hint only — the backend is the source of
-// truth for "future" and "clinic open" checks, in the clinic's own timezone.
-const today = new Date();
-// "Same day next month", clamped to that month's last day — a naive `getMonth() + 1` on e.g.
-// Jan 31 would otherwise overflow into March (Feb only has 28/29 days).
-const oneMonthOutTargetMonth = today.getMonth() + 1;
-const oneMonthOutLastDay = new Date(today.getFullYear(), oneMonthOutTargetMonth + 1, 0).getDate();
-const oneMonthOut = new Date(today.getFullYear(), oneMonthOutTargetMonth, Math.min(today.getDate(), oneMonthOutLastDay));
-dateInput.min = today.toISOString().split('T')[0];
-dateInput.max = oneMonthOut.toISOString().split('T')[0];
-birthYearInput.max = String(today.getFullYear());
+// The booking window as the API sees it: today in the clinic's time zone, up to the same day next
+// month. UX only, the API checks it again. Never toISOString() here: it gives the UTC date, which
+// is yesterday just after midnight in Zurich, and turns a local-midnight date into the day before (B17).
+const CLINIC_TIMEZONE = 'Europe/Zurich';
+const pad = (n) => String(n).padStart(2, '0');
+const toISODate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+const clinicToday = (() => {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: CLINIC_TIMEZONE, year: 'numeric', month: 'numeric', day: 'numeric',
+  }).formatToParts(new Date());
+  const part = (type) => Number(parts.find((p) => p.type === type).value);
+  return new Date(part('year'), part('month') - 1, part('day'));
+})();
+// "Same day next month", clamped to that month's last day (31 Jan -> 28/29 Feb), like getMaxBookableDate().
+const lastDayOfNextMonth = new Date(clinicToday.getFullYear(), clinicToday.getMonth() + 2, 0).getDate();
+const oneMonthOut = new Date(
+  clinicToday.getFullYear(),
+  clinicToday.getMonth() + 1,
+  Math.min(clinicToday.getDate(), lastDayOfNextMonth),
+);
+const currentYear = clinicToday.getFullYear();
+dateInput.min = toISODate(clinicToday);
+dateInput.max = toISODate(oneMonthOut);
+birthYearInput.max = String(currentYear);
 
 [...COUNTRY_CODES]
   .sort((a, b) => a.name.localeCompare(b.name))
@@ -36,6 +50,16 @@ birthYearInput.max = String(today.getFullYear());
     if (country.iso2 === 'CH') option.selected = true;
     countryCodeSelect.appendChild(option);
   });
+
+// Mirrors the API's normalizePhone() (B19): spaces, dashes, dots and '(0)' are fine. A full number
+// ('+41…' or '0041…') is taken as typed; otherwise the local number's leading 0 is dropped and the
+// selected country code goes in front.
+function buildFullPhone() {
+  const compact = phoneInput.value.trim().replace(/\(0\)/g, '').replace(/[\s().-]/g, '');
+  if (compact.startsWith('+')) return compact;
+  if (compact.startsWith('00')) return `+${compact.slice(2)}`;
+  return `${countryCodeSelect.value}${compact.replace(/^0+/, '')}`;
+}
 
 function setFieldValidity(input, isValid) {
   input.classList.toggle('is-invalid', !isValid);
@@ -132,21 +156,19 @@ function validateForm() {
   isValid = setFieldValidity(firstNameInput, firstNameInput.value.trim().length >= 3) && isValid;
   isValid = setFieldValidity(lastNameInput, lastNameInput.value.trim().length >= 3) && isValid;
 
-  const localPhone = phoneInput.value.trim().replace(/^0+/, '');
-  const fullPhone = `${countryCodeSelect.value}${localPhone}`;
-  // Matches the backend's /^\+?[0-9]{10,15}$/ (10-15 digits) so a value accepted here never
-  // turns into a confusing backend rejection.
-  isValid = setFieldValidity(phoneInput, /^\+[0-9]{10,15}$/.test(fullPhone)) && isValid;
+  // The API's PHONE_PATTERN: '+', then 10-15 digits including the country code.
+  isValid = setFieldValidity(phoneInput, /^\+[0-9]{10,15}$/.test(buildFullPhone())) && isValid;
 
   const birthYear = Number(birthYearInput.value);
   const birthYearValid =
-    Boolean(birthYearInput.value) && Number.isInteger(birthYear) && birthYear >= 1900 && birthYear <= today.getFullYear();
+    Boolean(birthYearInput.value) && Number.isInteger(birthYear) && birthYear >= 1900 && birthYear <= currentYear;
   isValid = setFieldValidity(birthYearInput, birthYearValid) && isValid;
 
   const genderSelect = document.getElementById('gender');
   isValid = setFieldValidity(genderSelect, Boolean(genderSelect.value)) && isValid;
 
-  const dateValid = Boolean(dateInput.value) && !isWeekend(dateInput.value) && dateInput.value <= dateInput.max;
+  const dateValid =
+    Boolean(dateInput.value) && !isWeekend(dateInput.value) && dateInput.value >= dateInput.min && dateInput.value <= dateInput.max;
   isValid = setFieldValidity(dateInput, dateValid) && isValid;
 
   isValid = setFieldValidity(timeSelect, Boolean(timeSelect.value)) && isValid;
@@ -163,12 +185,10 @@ form.addEventListener('submit', async (event) => {
     return;
   }
 
-  const localPhone = phoneInput.value.trim().replace(/^0+/, '');
-
   const payload = {
     first_name: firstNameInput.value.trim(),
     last_name: lastNameInput.value.trim(),
-    phone: `${countryCodeSelect.value}${localPhone}`,
+    phone: buildFullPhone(),
     birth_year: Number(birthYearInput.value),
     gender: document.getElementById('gender').value,
     appointment_date: dateInput.value,
