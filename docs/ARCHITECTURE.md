@@ -28,7 +28,7 @@ backend/
   eslint.config.js              # flat config: @eslint/js + typescript-eslint
   vitest.config.ts              # fast tests (*.test.ts), DB pointed at port 1 so it can't be reached by mistake
   vitest.db.config.ts           # DB tests (*.db.test.ts), TEST_DB_* only, one file at a time
-  docker-compose.yml            # dev Postgres 18 on 127.0.0.1:5434, schema.sql applied on first start
+  docker-compose.yml            # dev Postgres 18 on 127.0.0.1:5434 (empty: `npm run db:migrate` builds the schema)
   .env.example                  # local env matching docker-compose.yml
   seed.ts                       # npm run seed: first admin (bcrypt), ON CONFLICT DO NOTHING; not in the build
   src/
@@ -57,11 +57,14 @@ backend/
       AppError.ts               # Error + statusCode
     types/                      # hand-written interfaces per domain, express.d.ts adds req.admin
     constants/appointment.constants.ts  # ALLOWED_APPOINTMENT_STATUSES
-    test/globalSetup.ts         # DB tests: create harmonysmiles_test if needed, rebuild it from schema.sql (refuses non-*_test names)
+    db/migrations/              # 0001_initial (the original schema), 0002_constraints; index.ts = the ordered list
+    db/migrator.ts              # runMigrations(client): advisory lock, one transaction each, checksums in schema_migrations
+    db/migrate.ts               # CLI: npm run db:migrate / db:reset (dist/db/migrate.js in production)
+    test/globalSetup.ts         # DB tests: create harmonysmiles_test if needed, rebuild it from the migrations (refuses non-*_test names)
     test/helpers.ts             # setNow() (frozen clinic time), bookingBody(), adminAuth(), resetTables()
     app.test.ts, utils/*.test.ts, middlewares/validators/validators.test.ts   # fast tests
     routes/public.routes.db.test.ts, routes/admin.routes.db.test.ts           # DB tests through the real routes
-database/schema.sql             # whole schema, applied by hand (no migrations yet, R3)
+    db/migrator.db.test.ts, db/schema.db.test.ts, db/migrations/migrations.test.ts  # migrator safety, constraints, list order
 frontend/
   index.html, page/*.html, style/*.css   # marketing site (static, not wired)
   page/bookappointment.{html,js}         # public booking form → API
@@ -104,13 +107,17 @@ Base path `/api`. ✔ = needs `Authorization: Bearer <token>`.
 
 Today the status actions work from **any** status (B6); only the dashboard disables the invalid options.
 
-## 5. Database (`database/schema.sql`)
+## 5. Database (`backend/src/db/migrations/`)
+
+The schema is the sum of the migrations, applied in order by `runMigrations` and recorded in `schema_migrations (name, checksum, applied_at)`. Forward-only: undo something by writing a new migration.
 
 | Table | Columns | Notes |
 |---|---|---|
 | `admins` | id, username (unique), password_hash (bcrypt), created_at, updated_at | Created only by `seed.ts`. |
-| `patients` | id, medical_record_number (unique), first_name, last_name, phone (**unique**), birth_year, gender (`Male`/`Female`), email?, created_at, updated_at | One patient per phone today (B4, changing in Stage 4). |
-| `appointments` | id, patient_id → patients (**ON DELETE RESTRICT**), appointment_date `DATE`, appointment_time `TIME`, visit_reason?, notes?, status (Pending, Confirmed, Completed, Cancelled, NoShow; default Pending), created_at, updated_at | `status` is nullable today (B15). |
+| `patients` | id, medical_record_number (unique), first_name, last_name, phone (**unique**), birth_year, gender (`Male`/`Female`), email?, created_at, updated_at | One patient per phone today (B4, changing in Stage 4). CHECKs: phone `^\+?[0-9]{10,15}$`, birth_year 1900–2100, names not blank, email not `''`. |
+| `appointments` | id, patient_id → patients (**ON DELETE RESTRICT**), appointment_date `DATE`, appointment_time `TIME`, visit_reason? (max 255), notes?, status (Pending, Confirmed, Completed, Cancelled, NoShow; default Pending, NOT NULL), created_at, updated_at | CHECK `check_appointment_slot`: time 10:00–17:30 on :00 or :30. |
+
+All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `set_updated_at()` trigger on every UPDATE (the services don't touch it).
 
 - **`unique_active_appointment`**: a partial unique index on `appointments (appointment_date, appointment_time) WHERE status IN ('Pending', 'Confirmed')`. This is the double-booking guard. A slot frees up again once its appointment is Cancelled, Completed or NoShow. Services catch it by constraint name and return 409.
 - **MRN** = `'HS-' || year || '-' || lpad(id, 4, '0')`, built in the same `INSERT` from the row's own `nextval`/`currval`, so it can't race or drift from the id.
@@ -147,10 +154,10 @@ Today the status actions work from **any** status (B6); only the dashboard disab
 | Suite | Files | Needs | What it covers |
 |---|---|---|---|
 | `npm test` | `src/**/*.test.ts` | nothing | slots, clinic time, zod schemas, HTTP answers that never reach a service (validation, auth, bad JSON, health) |
-| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient reuse, login, admin list/confirm/complete/delete, the NoShow sweep, patient profile |
+| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient reuse, login, admin list/confirm/complete/delete, the NoShow sweep, patient profile, the migrator (re-run, edited/deleted/failing migrations), every DB constraint, the 400 backstop |
 
 - Time is frozen with `setNow(isoUtc)`, which fakes `Date` only. The default is `MONDAY_9AM_ZURICH` (Mon 2 March 2026, 09:00 Zurich).
-- Known audit bugs are `it.fails('B…: <correct behavior>')`. They pass while the bug exists; after the fix, turn them into `it`. Currently: B1, B2, B3, B14 (fast) and B3, B4, B6 (DB).
+- Known audit bugs are `it.fails('B…: <correct behavior>')`. They pass while the bug exists; after the fix, turn them into `it`. Currently: B1, B2, B3 (fast; the DB already blocks these, see the backstop tests) and B4, B6 (DB).
 - The DB suite resets with `TRUNCATE … RESTART IDENTITY` before each test, so ids and MRNs start at 1.
 - Why the suite looks like this: [build-guide Part 14](build-guide/14-tests-lint-and-ci.md).
 

@@ -32,7 +32,7 @@ export const createAppointmentService = async (data: CreateAppointmentDTO): Prom
         data.phone,
         data.birth_year,
         data.gender,
-        data.email ?? null,
+        data.email || null, // '' means "no email": store NULL (the DB rejects '')
       ]);
 
       let patientId: number;
@@ -103,7 +103,7 @@ const markPastAppointmentsAsNoShow = async (): Promise<void> => {
   const { date, time } = getClinicNowDateTime();
   await query(
     `UPDATE appointments
-     SET status = 'NoShow', updated_at = now()
+     SET status = 'NoShow'
      WHERE status IN ('Pending', 'Confirmed')
        AND (appointment_date < $1 OR (appointment_date = $1 AND appointment_time < $2))`,
     [date, time]
@@ -205,7 +205,7 @@ export const getAppointmentByIdService = async (id: number): Promise<Appointment
 
 const updateAppointmentStatusService = async (id: number, status: AppointmentStatus): Promise<Appointment> => {
   const result = await query<Appointment>(
-    `UPDATE appointments SET status = $1, updated_at = now() WHERE id = $2 RETURNING *`,
+    `UPDATE appointments SET status = $1 WHERE id = $2 RETURNING *`, // updated_at: DB trigger
     [status, id]
   );
 

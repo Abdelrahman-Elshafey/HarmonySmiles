@@ -1,5 +1,7 @@
 # Part 02 — Designing the Database
 
+> **Since Part 16** this schema is no longer a hand-applied `database/schema.sql`: the same tables are migration `0001_initial` in `backend/src/db/migrations/`, and migration `0002` tightens them. The design reasoning below is unchanged.
+
 ## Why the database comes before any API code
 
 It's tempting to start with "let's write the `POST /appointments` route" — but a route's job is to accept some input, validate it, and store it *somewhere*. If you don't know the exact shape of that "somewhere" yet, you'll end up redesigning your validation and your response shapes every time you change your mind about the schema. Design the data first, and the API becomes a much more mechanical exercise of "expose this data safely."

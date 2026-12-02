@@ -1,10 +1,8 @@
-import { readFile } from 'node:fs/promises';
 import pg from 'pg';
+import { resetAndMigrate } from '../db/migrator.js';
 
-const SCHEMA_FILE = new URL('../../../database/schema.sql', import.meta.url);
-
-// Runs once before the DB tests: creates the test database if needed, then rebuilds its schema
-// from database/schema.sql, so every run starts from exactly what production is built from.
+// Runs once before the DB tests: creates the test database if needed, then rebuilds it by running
+// every migration on an empty schema, exactly the way a new production database is built.
 export default async function globalSetup(): Promise<void> {
   const dbName = process.env.DB_NAME ?? '';
 
@@ -33,12 +31,11 @@ export default async function globalSetup(): Promise<void> {
     await admin.end();
   }
 
-  // Fresh schema: drop everything, then run schema.sql (a multi-statement query without params).
+  // Fresh schema: drop everything, then apply all migrations.
   const client = new pg.Client({ ...connection, database: dbName });
   await client.connect();
   try {
-    await client.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-    await client.query(await readFile(SCHEMA_FILE, 'utf8'));
+    await resetAndMigrate(client);
   } finally {
     await client.end();
   }

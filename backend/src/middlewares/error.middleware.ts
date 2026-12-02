@@ -1,6 +1,16 @@
 import { Request, Response, NextFunction } from 'express';
+import { DatabaseError } from 'pg';
 import { ZodError } from 'zod';
 import { AppError } from '../utils/AppError.js';
+
+// Postgres error codes that mean "the client sent a value the database won't store". The API's
+// validation should catch these first; this is the backstop, so they're a 400, never a 500.
+const REJECTED_VALUE_MESSAGES: Record<string, string> = {
+  '23514': 'A value is not allowed', // check_violation (e.g. a time that isn't a clinic slot)
+  '22001': 'A value is too long', // string_data_right_truncation
+  '22007': 'Invalid date or time', // invalid_datetime_format
+  '22008': 'Invalid date or time', // datetime_field_overflow (e.g. 31 February)
+};
 
 // Errors thrown by express.json() (via the http-errors package) carry their own HTTP status.
 interface HttpClientError {
@@ -35,6 +45,13 @@ export const errorMiddleware = (error: unknown, req: Request, res: Response, _ne
 
   if (error instanceof AppError) {
     res.status(error.statusCode).json({ success: false, message: error.message });
+    return;
+  }
+
+  if (error instanceof DatabaseError && error.code && REJECTED_VALUE_MESSAGES[error.code]) {
+    // warn, not error: worth seeing (the API's validation missed it), but not a server bug.
+    req.log.warn({ code: error.code, constraint: error.constraint }, 'database rejected a value');
+    res.status(400).json({ success: false, message: REJECTED_VALUE_MESSAGES[error.code] });
     return;
   }
 

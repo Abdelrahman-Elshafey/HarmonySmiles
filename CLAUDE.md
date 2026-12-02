@@ -2,13 +2,15 @@
 
 Booking site and admin dashboard for a dental clinic in **Switzerland** (`Europe/Zurich`; closed Saturday and Sunday; every comment and user-facing string is in English).
 Patients book without an account. Admins log in to confirm, cancel or complete appointments and to see patients.
-Three independent parts with no root `package.json`: `backend/` (Express 5 + TypeScript + PostgreSQL), `frontend/` (static HTML/CSS/Bootstrap 5, no build step) and `database/schema.sql`.
+Three independent parts with no root `package.json`: `backend/` (Express 5 + TypeScript + PostgreSQL), `frontend/` (static HTML/CSS/Bootstrap 5, no build step), and the database schema as numbered migrations in `backend/src/db/migrations/`.
 Deployed on Render: Web Service (backend), Static Site (frontend) and a free Postgres that **expires**, see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 ## Commands
 Run everything from `backend/`:
 ```bash
-npm run db:up      # Docker Postgres on 127.0.0.1:5434 (schema applied on first start); db:down · db:logs
+npm run db:up      # Docker Postgres on 127.0.0.1:5434; db:down · db:logs
+npm run db:migrate # apply new migrations (production: node dist/db/migrate.js before starting the API)
+npm run db:reset   # dev only: drop every table and re-run all migrations (refuses with NODE_ENV=production)
 npm run dev        # tsx watch src/server.ts (tsx doesn't type-check: run `npm run typecheck`)
 npm test           # fast tests (*.test.ts): no DB, no Docker
 npm run test:db    # DB tests (*.db.test.ts) against harmonysmiles_test in the Docker Postgres (needs db:up)
@@ -20,7 +22,7 @@ npm run seed       # create the first admin: needs ADMIN_USERNAME + ADMIN_PASSWO
 ```
 Docker Desktop must be running for `db:up`/`test:db` (it doesn't auto-start: `C:\Users\HP\AppData\Local\Programs\DockerDesktop\Docker Desktop.exe`). Port 5434 because 5432 is the native Windows Postgres and 5433 is UrConnection's. For local dev, copy `backend/.env.example` to `.env` (it matches the Docker DB).
 Tests freeze clinic time with `setNow()` from `src/test/helpers.ts`. Known audit bugs are written as `it.fails('B1: …')`: when you fix one, turn it into `it`. CI (`.github/workflows/ci.yml`) runs audit, lint, typecheck, both test suites and the build on every push to `dev` or `stage-*` and on every PR.
-The schema is still applied by hand on real DBs: `psql -f database/schema.sql` (migrations come in Stage 3). The Docker DB and the test DB apply it automatically.
+**Schema changes = a new migration**: add `src/db/migrations/NNNN_name.ts` (`export const up = sql`) and register it at the bottom of `migrations/index.ts`. Never edit or delete one that has run: `schema_migrations` stores a checksum, and the migrator refuses. Each migration runs in one transaction under an advisory lock. The test DB is rebuilt from the migrations on every `test:db`. A local DB created before Stage 3 (from the old `schema.sql`) needs one `npm run db:reset`.
 The package is ESM (`"type": "module"`, `"module": "nodenext"`), so relative imports end in `.js`. Don't add `ts-node`: its ESM loader doesn't resolve `.js` back to `.ts`.
 
 ## Env vars (`backend/.env`, gitignored)
@@ -46,6 +48,7 @@ The owner's goal is also **learning**: explain the *why* of each new concept whi
 - Clinic-local time only via `utils/clinicTime.ts`. Never use `new Date()` "now" or the DB's `now()` for business rules.
 - `appointment_date` is a `'YYYY-MM-DD'` **string** end to end (`db.ts` overrides pg's DATE parser). Never turn it into a JS `Date` for storage or comparison.
 - The booking-conflict guard is the partial unique index `unique_active_appointment`. Catch it by constraint name and return 409.
+- The DB enforces its own rules too (migration 0002: NOT NULLs, slot/phone/birth-year CHECKs, an `updated_at` trigger, so never set `updated_at` by hand). A value the DB rejects (CHECK `23514`, too long `22001`, bad date `22007`/`22008`) becomes a 400 in `errorMiddleware`, as a backstop: the zod validators should still catch it first.
 - Keep the response shape `{ success, message?, data? }`: the frontend depends on it. Unknown routes go to `notFoundMiddleware` (JSON 404).
 - Log with `logger` (`utils/logger.ts`, pino) or `req.log` inside a request, never `console.*` (only CLI scripts such as `seed.ts` print to the console). Every request is logged once, with an id that is also sent back as `X-Request-Id`.
 
