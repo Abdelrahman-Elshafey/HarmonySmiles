@@ -28,7 +28,7 @@
 | Docs | Short `CLAUDE.md` pointing to `docs/ARCHITECTURE.md`, `docs/CODE_AUDIT.md` and `docs/MASTER_PLAN.md`. Each stage updates all of them. | One place per kind of information, and docs that describe the code as it is now. |
 | Tests | **Vitest + Supertest**. DB tests run against a separate `harmonysmiles_test` database. | Same tools as UrConnection, and fast. |
 | Lint / CI | ESLint flat config. GitHub Actions runs `npm ci`, `npm audit`, lint, typecheck, test and build. | A check that runs on every push, not only when someone remembers. |
-| Config | `src/config.ts` validates `process.env` with zod at startup. | Misconfiguration crashes on deploy with a clear message instead of a 500 later. |
+| Config | `src/config/env.ts` validates `process.env` with zod at startup. | Misconfiguration crashes on deploy with a clear message instead of a 500 later. |
 | Migrations | Numbered raw-SQL files in `backend/src/db/migrations/`, a small migrator and a `schema_migrations` table. Never edit a migration that has already run. | The production DB can be upgraded safely and repeatably. |
 | DB access | **`pg` with hand-written SQL, no ORM or query builder.** Unlike UrConnection, which uses Kysely. | The original spec requires it, and learning SQL deeply is a project goal. |
 | Logging | `pino` + `pino-http`. | Same as UrConnection: JSON logs with request ids. |
@@ -47,7 +47,7 @@
 - A Dockerfile for the API, a compose file for the API + Postgres (+ the static frontend) on the VPS, a Caddy site block, and backups added to the VPS's existing backup job. There are no real patients, so no data needs to move.
 - One domain for site and API (`/api/*` → API), so CORS goes away. Update `API_BASE_URL` in the two frontend files.
 - Domain: `harmonysmiles.aelshafey.com` (Cloudflare DNS, like UrConnection). The Render DB has already expired, so the Render setup is retired by this stage.
-- Comes after Stage 1, so it ships with tests and CI.
+- Comes after Stage 1, so it ships with tests and CI. **Deferred:** Stages 2–7 went first (the code had to be right before it moves); 0b is the next step towards a live demo.
 
 ### Stage 1: Safety net (`stage-01-tooling`). Fixes T1, T2, T4, S2, D7
 - `npm audit fix`. ESLint, a `typecheck` script, Vitest + Supertest.
@@ -79,6 +79,9 @@
 ### Stage 7: Admin auth (`stage-07-auth`). Fixes S5 (Q4)
 - JWT valid for 8 h instead of 1 day; the auth middleware checks on every request that the admin still exists. The payload is validated, not cast.
 
+### Stage 7b: QA review fixes (`stage-07b-review`). Fixes B17–B20, S11, R8, R9, T5
+- A full review after Stage 7 (bugs, and docs that disagree with the code). Not in the original plan.
+
 ### Stage 8: Production data (`stage-08-data`). Fixes S4, S6 (Q5)
 - Paid DB with backups, verified TLS, patient delete/export endpoint, admin audit log (`admin_id`, action, time).
 
@@ -108,5 +111,6 @@
 | 5 Admin workflow rules | done (2026-12-02), on `stage-05-admin-rules` | `STATUS_TRANSITIONS`: one table of allowed status changes (confirm from Pending while the day lasts; cancel from Pending/Confirmed; complete and no-show once started, and from each other to fix a wrong click; Cancelled is final). `changeAppointmentStatus()` puts the rules in the `UPDATE`'s `WHERE` (one statement, no race) and only reads the row afterwards to tell 404 from 409. The lazy sweep (`closeFinishedDays`) now runs only for finished days: Confirmed → NoShow, Pending → Cancelled (Q2). Patient profile split by date and time; patients ordered by id. The dashboard's Complete/No Show options are disabled for Cancelled, like the API. The confirm-time `unique_active_appointment` catch was removed: Pending → Confirmed stays inside the index, so it can't collide. 58 fast + 43 DB tests, no `it.fails` left. Build-guide Part 18. |
 | 6 Abuse protection | done (2026-12-02), on `stage-06-limits` | `express-rate-limit` per IP through `limitRequests()` (429 in the usual shape, `RateLimit` header): login 10 failures / 15 min, booking 10 / hour, slots 120 / 15 min. `TRUST_PROXY_HOPS` (0 locally, 1 behind Caddy) so `req.ip` is the real client. Q3: at most 2 upcoming bookings per phone (whole family), made race-safe with `pg_advisory_xact_lock(1, hashtext(phone))`; its test holds the lock and proves a second booking waits. `CORS_ORIGINS` allowlist (required in production; empty = any origin locally), `helmet` (HSTS left to Caddy). `createApp()` factory with routers as factories, so each test gets fresh rate-limit counters. 67 fast + 47 DB tests. Build-guide Part 19. |
 | 7 Admin auth | done (2026-12-02), on `stage-07-auth` | Token life 8 h (`TOKEN_LIFETIME`). `authMiddleware` is async: after the signature check it looks the admin up by id (`findAdminByIdService`), so a deleted admin's token is refused at once; a DB error stays a 500, not a fake 401; `req.admin` comes from the DB row. `verifyToken` parses the payload with zod instead of `as jwtPayload`. Not done (v2): a password change doesn't end existing sessions, and the token stays in `localStorage`. The two fast tests that used a token moved to the DB suite (`createTestAdmin()`). 65 fast + 51 DB tests. Build-guide Part 20. |
+| 7b QA review fixes | done (2026-12-02), on `stage-07b-review` | B18: status changes run the end-of-day sweep first (a PATCH answered 200 or 409 depending on an earlier read). R9: `withTransaction` keeps the real error when `ROLLBACK` fails and destroys the dead client. R8: request logs show `req.ip`, not the proxy's address (`createApp({ logger })` lets a test read the lines). S11: admin responses name their columns. Frontend: the date window in clinic time instead of `toISOString()` (B17: the last bookable day couldn't be picked), the phone normalized like the API (B19), expired tokens dropped (B20). T5: stale docs. Stage 7's doc commit (`487cd61`) missed PR #13 and is cherry-picked here. 66 fast + 54 DB tests. Build-guide Part 21. |
 | 8 Production data | – | mostly v2 (real clinic): EU hosting, backups policy, patient delete/export, audit log |
 | 9 Code shape (optional) | – | |

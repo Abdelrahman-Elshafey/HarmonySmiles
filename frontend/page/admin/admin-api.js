@@ -1,8 +1,25 @@
 const API_BASE_URL = 'https://harmonysmiles.onrender.com/api';
 const TOKEN_KEY = 'hs_admin_token';
 
+// The token's own expiry (`exp`, seconds since 1970), read without verifying the signature: only the
+// API can verify it. Enough to drop an expired token, so it can't bounce the admin between the
+// login page and the dashboard (B20).
+function isTokenExpired(token) {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now();
+  } catch {
+    return true; // unreadable: treat as expired
+  }
+}
+
 function getToken() {
-  return localStorage.getItem(TOKEN_KEY);
+  const token = localStorage.getItem(TOKEN_KEY);
+  if (token && isTokenExpired(token)) {
+    clearToken();
+    return null;
+  }
+  return token;
 }
 
 function setToken(token) {

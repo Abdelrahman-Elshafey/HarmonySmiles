@@ -56,11 +56,19 @@ export const withTransaction = async <T>(fn: (client: PoolClient) => Promise<T>)
     await client.query('BEGIN');
     const result = await fn(client);
     await client.query('COMMIT');
+    client.release();
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    try {
+      await client.query('ROLLBACK');
+      client.release();
+    } catch (rollbackError) {
+      // R9: the connection itself is broken (e.g. the DB restarted). Passing an error to release()
+      // destroys the client instead of handing it to the next request, and we rethrow the
+      // original error below: it says what went wrong, the ROLLBACK failure is only a symptom.
+      logger.warn({ err: rollbackError }, 'ROLLBACK failed, discarding the connection');
+      client.release(rollbackError instanceof Error ? rollbackError : true);
+    }
     throw error;
-  } finally {
-    client.release();
   }
 };
