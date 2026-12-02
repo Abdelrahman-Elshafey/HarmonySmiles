@@ -3,7 +3,13 @@ import { query } from '../config/db.js';
 import { signToken } from '../utils/jwt.js';
 import { AppError } from '../utils/AppError.js';
 import { loginInput, loginResponse } from '../types/auth.types.js';
-import { AdminWithPassword } from '../types/admin.types.js';
+import { Admin, AdminWithPassword } from '../types/admin.types.js';
+
+/** The admin a token belongs to, or undefined if they were deleted since it was issued. */
+export const findAdminByIdService = async (id: number): Promise<Admin | undefined> => {
+  const res = await query<Admin>('SELECT id, username, created_at FROM admins WHERE id = $1', [id]);
+  return res.rows[0];
+};
 
 // Precomputed hash of an arbitrary password, compared against on a "no such user" login attempt
 // so that path takes the same ~bcrypt-compare time as a real "wrong password" attempt — otherwise

@@ -1,7 +1,6 @@
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
-import { adminAuth } from './test/helpers.js';
 
 // A fresh app per test: fresh rate-limit counters, so tests can't use up each other's limits.
 let app = createApp();
@@ -10,7 +9,8 @@ beforeEach(() => {
 });
 
 // HTTP-level tests that never reach the database: every request here is answered by
-// validation, auth or the error middleware before a service runs.
+// validation, auth or the error middleware before a service runs. A request with a valid
+// token reaches the DB (the admin-exists check), so those tests live in admin.routes.db.test.ts.
 describe('app (no database)', () => {
   it('GET /health answers ok', async () => {
     const res = await request(app).get('/health');
@@ -49,16 +49,6 @@ describe('app (no database)', () => {
     expect(
       (await request(app).get('/api/admin/appointments').set('Authorization', 'Bearer not-a-token')).status,
     ).toBe(401);
-  });
-
-  it('a valid token passes auth and reaches validation (bad filter -> 400)', async () => {
-    const res = await request(app).get('/api/admin/appointments?status=Lost').set('Authorization', adminAuth());
-    expect(res.status).toBe(400);
-  });
-
-  it('an id that is not a positive integer: 400', async () => {
-    const res = await request(app).get('/api/admin/appointments/abc').set('Authorization', adminAuth());
-    expect(res.status).toBe(400);
   });
 
   it('B14: unknown routes answer with JSON, like every other error', async () => {

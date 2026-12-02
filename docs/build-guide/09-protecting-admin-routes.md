@@ -1,5 +1,7 @@
 # Part 09 — Protecting Admin Routes
 
+> **Since Part 20** the middleware also checks, on every request, that the token's admin still exists in the database (a deleted admin's token gets a 401 at once). A DB error is a 500, not a 401.
+
 Part 08 gave you a working login that hands back a token. On its own, that token doesn't protect anything yet — nothing is checking for it. This part builds the middleware that does, and — just as importantly — a way of wiring it into the router so that *every future admin route is protected automatically*, without needing to remember to add a check to each one individually.
 
 ## Step 1 — How the client is expected to send the token back
