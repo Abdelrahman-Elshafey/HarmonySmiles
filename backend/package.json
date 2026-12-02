@@ -16,6 +16,8 @@
     "test:watch": "vitest",
     "test:db": "vitest run --config vitest.db.config.ts",
     "db:up": "docker compose up -d --wait",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:reset": "tsx src/db/migrate.ts --reset",
     "db:down": "docker compose down",
     "db:logs": "docker compose logs -f postgres"
   },

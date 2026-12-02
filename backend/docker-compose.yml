@@ -20,9 +20,7 @@ services:
     volumes:
       # Named volume: the data survives `docker compose down` and container re-creation.
       - pgdata:/var/lib/postgresql
-      # Scripts in this folder run once, when the volume is still empty: the schema is applied
-      # automatically on the first `db:up`. (Real migrations replace this in Stage 3.)
-      - ../database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      # The schema comes from the migrations: run `npm run db:migrate` after the first `db:up`.
     healthcheck:
       # "healthy" only once Postgres really accepts connections; `db:up` (--wait) waits for it.
       test: ["CMD-SHELL", "pg_isready -U harmonysmiles -d harmonysmiles"]

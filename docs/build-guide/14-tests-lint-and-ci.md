@@ -14,7 +14,7 @@ Every bug in [CODE_AUDIT.md](../CODE_AUDIT.md) passed a manual click-through. Th
 | **Supertest** | Sends real HTTP requests to the Express `app` without opening a port. | used inside tests |
 | **ESLint** | Reads code without running it and flags likely mistakes (unused variables, `any`, …). | `npm run lint` |
 | **`tsc`** | Type-checks everything, including tests and `seed.ts`, without emitting files. | `npm run typecheck` |
-| **Docker Postgres** | A disposable local database on port 5434, created with the schema already applied. | `npm run db:up` / `db:down` |
+| **Docker Postgres** | A disposable local database on port 5434. Since Part 16, `npm run db:migrate` builds its schema. | `npm run db:up` / `db:down` |
 | **GitHub Actions** | Runs all of the above on GitHub for every push and PR. | `.github/workflows/ci.yml` |
 
 ## Why it's shaped this way
@@ -27,7 +27,7 @@ Every bug in [CODE_AUDIT.md](../CODE_AUDIT.md) passed a manual click-through. Th
 
 **`it.fails` for known bugs.** A test such as `it.fails('B1: rejects a time that is not one of the clinic slots')` describes the *correct* behavior and is expected to fail today. That makes each audit bug executable: CI stays green, the bug is written down where the code is, and the moment Stage 4 fixes B1, Vitest reports that the test "unexpectedly passed". You then change `it.fails` to `it`, and the bug can never quietly come back.
 
-**The test database can't be a real one.** DB tests wipe every table. `vitest.db.config.ts` reads only `TEST_DB_*` variables (defaulting to the Docker DB), never your normal `DB_*`, and `src/test/globalSetup.ts` refuses any database whose name doesn't end in `_test`. Before the run it rebuilds the schema from `database/schema.sql`, so tests run against exactly what production is built from. The fast tests point `DB_PORT` at port 1, which refuses connections at once: a "fast" test that touches the DB by mistake fails loudly.
+**The test database can't be a real one.** DB tests wipe every table. `vitest.db.config.ts` reads only `TEST_DB_*` variables (defaulting to the Docker DB), never your normal `DB_*`, and `src/test/globalSetup.ts` refuses any database whose name doesn't end in `_test`. Before the run it rebuilds the schema by running every migration on an empty database (Part 16), so tests run against exactly what production is built from. The fast tests point `DB_PORT` at port 1, which refuses connections at once: a "fast" test that touches the DB by mistake fails loudly.
 
 **Port 5434.** 5432 is the Postgres installed on Windows, and 5433 is UrConnection's Docker Postgres. A third port means both projects' databases can run at the same time.
 

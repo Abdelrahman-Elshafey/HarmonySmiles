@@ -1,0 +1,73 @@
+import { DatabaseError } from 'pg';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { closePool, query } from '../config/db.js';
+import { resetTables } from '../test/helpers.js';
+
+// The database's own rules (migration 0002), tested with raw SQL that skips the API entirely:
+// exactly the situation they exist for.
+
+const insertPatient = (fields: Record<string, unknown> = {}) => {
+  const row = { phone: '+41791234567', first_name: 'Anna', last_name: 'Meier', birth_year: 1990, email: null, ...fields };
+  return query<{ id: number }>(
+    `INSERT INTO patients (medical_record_number, first_name, last_name, phone, birth_year, gender, email)
+     VALUES ('HS-TEST-0001', $1, $2, $3, $4, 'Female', $5) RETURNING id`,
+    [row.first_name, row.last_name, row.phone, row.birth_year, row.email],
+  );
+};
+
+const insertAppointment = async (time: string, status: string | null = 'Pending') => {
+  const patient = await insertPatient();
+  return query(
+    `INSERT INTO appointments (patient_id, appointment_date, appointment_time, status) VALUES ($1, '2026-03-03', $2, $3)`,
+    [patient.rows[0]?.id, time, status],
+  );
+};
+
+/** The Postgres error code a statement fails with (23514 = CHECK, 23502 = NOT NULL). */
+const errorCode = async (statement: Promise<unknown>): Promise<string | undefined> => {
+  try {
+    await statement;
+    return undefined;
+  } catch (error) {
+    if (error instanceof DatabaseError) return error.code;
+    throw error;
+  }
+};
+
+describe('schema constraints (database)', () => {
+  beforeEach(() => resetTables());
+  afterAll(() => closePool());
+
+  it('B1 backstop: only clinic slots (10:00-17:30, on the half hour)', async () => {
+    expect(await errorCode(insertAppointment('10:00:00'))).toBeUndefined();
+    await resetTables();
+    expect(await errorCode(insertAppointment('17:30:00'))).toBeUndefined();
+    await resetTables();
+    expect(await errorCode(insertAppointment('10:15:00'))).toBe('23514');
+    await resetTables();
+    expect(await errorCode(insertAppointment('18:00:00'))).toBe('23514');
+    await resetTables();
+    expect(await errorCode(insertAppointment('09:30:00'))).toBe('23514');
+  });
+
+  it('B15: status can no longer be NULL', async () => {
+    expect(await errorCode(insertAppointment('10:00:00', null))).toBe('23502');
+  });
+
+  it('patients: phone format, birth year range, no blank names, no empty email', async () => {
+    expect(await errorCode(insertPatient({ phone: '12345' }))).toBe('23514');
+    expect(await errorCode(insertPatient({ birth_year: 1850 }))).toBe('23514');
+    expect(await errorCode(insertPatient({ first_name: '   ' }))).toBe('23514');
+    expect(await errorCode(insertPatient({ email: '' }))).toBe('23514');
+    expect(await errorCode(insertPatient())).toBeUndefined();
+  });
+
+  it('B15: updated_at is set by the database on every update', async () => {
+    const { rows } = await insertPatient();
+    // Even an UPDATE that tries to set an old updated_at gets now() from the trigger.
+    await query(`UPDATE patients SET first_name = 'Anja', updated_at = '2000-01-01' WHERE id = $1`, [rows[0]?.id]);
+
+    const after = await query<{ updated_at: Date }>('SELECT updated_at FROM patients WHERE id = $1', [rows[0]?.id]);
+    expect(after.rows[0]?.updated_at.getFullYear()).toBeGreaterThan(2000);
+  });
+});

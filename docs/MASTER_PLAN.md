@@ -1,7 +1,7 @@
 # Master Plan — HarmonySmiles backend + database
 
 **Goal:** bring the backend and database to the standard of the UrConnection project, which means tests, CI, migrations, validated config and one branch per stage, and fix everything in [CODE_AUDIT.md](CODE_AUDIT.md) along the way.
-**Scope:** `backend/` and `database/`. The frontend stays as it is until a later pass, so every stage below keeps the current API responses (`{ success, message, data }`) and routes working for the existing pages.
+**Scope:** `backend/` and the database. The frontend stays as it is until a later pass, so every stage below keeps the current API responses (`{ success, message, data }`) and routes working for the existing pages.
 **How to use this file:** do the stages **in order**, with **one branch and one PR per stage** (`stage-01-tooling`, …). Each stage ends in something you can run and see working. When a stage is done, tick it in the [progress table](#progress) and note anything surprising.
 
 **Status (2026-12-02):** the owner has answered Q1–Q7. **This is a portfolio project for now.** A real-clinic **v2** is planned in a few months and will revisit hosting location, the domain and data protection. Hosting moves to the owner's VPS at `harmonysmiles.aelshafey.com` (Q6). The Render free DB has **already expired**, so the live demo is down until Stage 0b.
@@ -61,7 +61,7 @@
 - pino logging. A JSON 404 handler, and body-parser errors keep their status.
 
 ### Stage 3: Migrations (`stage-03-migrations`). Fixes R3, B15, B16, and B1 in the DB
-- Migrator plus `npm run db:migrate`. `0001_initial` = today's `schema.sql`, recorded as already applied on production without being re-run.
+- Migrator plus `npm run db:migrate`. `0001_initial` = today's `schema.sql`. (There's no production DB any more, Render's expired, so nothing needs to be marked as already applied.)
 - `0002_constraints`: `NOT NULL` on status and timestamps, `CHECK` constraints (appointment time on the 30-min grid inside opening hours, birth-year range, phone format), and an `updated_at` trigger. Check production data first, because a `CHECK` fails if existing rows break it.
 
 ### Stage 4: Booking correctness (`stage-04-booking`). Fixes B1, B2, B3, B4 (Q1), B8, B9, B11, B13, S7, D1, D6
@@ -102,7 +102,7 @@
 | 0b Move to the VPS | – | decided 2026-12-02 |
 | 1 Safety net | done (2026-12-02), on `stage-01-tooling` | `npm audit fix` (zod 4.6.7, body-parser, qs, proxy-addr: 0 vulnerabilities). ESLint 10, Vitest 5 + Supertest, `typecheck` / `test` / `test:db` / `db:*` scripts, `tsconfig.build.json` (tests stay out of `dist/`; declaration files dropped, nothing used them), Docker Postgres on **5434**, CI workflow. 29 fast + 16 DB tests; the known bugs are `it.fails` tests (B1–B4, B6, B14), and they flip when fixed. Tests freeze clinic time and pass in UTC, Los Angeles and Tokyo time zones. npm 11 skips install scripts: bcrypt (prebuilt binaries) and esbuild work anyway. New build-guide Part 14. |
 | 2 Config and reliability | done (2026-12-02), on `stage-02-config` | `config/env.ts` validates every var at startup and lists every problem (JWT_SECRET ≥ 32 characters; dotenv removed in favor of `process.loadEnvFile`). pino + pino-http: one line per request with an `X-Request-Id`, trimmed serializers (no headers or tokens), pretty in dev, silent in tests, health checks not logged. Pool errors are logged instead of exiting. `/health/db` (503 when the DB is down). `createShutdown()` with a 10 s forced exit; its test caught the timer not being cancelled after a clean exit. JSON 404 + body-parser 4xx kept (B14). `seed.ts`: admin password 12+ characters and at most 72 bytes. 42 fast + 17 DB tests. Build-guide Part 15. |
-| 3 Migrations | – | |
+| 3 Migrations | done (2026-12-02), on `stage-03-migrations` | Our own ~60-line migrator in raw SQL (no Kysely: the spec says no ORM): `.ts` migrations in an explicit ordered list (so they build into `dist/`), advisory lock, one transaction each, **sha256 checksums** that refuse edited or deleted migrations. `0001_initial` = the old schema.sql (deleted), `0002_constraints` = NOT NULLs, `updated_at` trigger, slot/phone/birth-year/name/email CHECKs. `db:migrate` / `db:reset` (refuses in production) / `node dist/db/migrate.js`. Postgres "rejected value" errors (23514, 22001, 22007, 22008) are now a 400, so B1–B3 can no longer cause a 500 or bad data; the API-side fixes stay in Stage 4. Booking with `email: ''` stores NULL. 45 fast + 28 DB tests. Build-guide Part 16. |
 | 4 Booking correctness | – | |
 | 5 Admin workflow rules | – | |
 | 6 Abuse protection | – | |

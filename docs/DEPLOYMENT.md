@@ -16,7 +16,7 @@ A **free Render Postgres expires 30 days after it is created**. After a 14-day g
 
 ## 2. Render settings that must be right
 - **Root Directory** set per service: `backend` (Web Service) and `frontend` (Static Site). There's no root `package.json`, so an empty Root Directory fails the build at once.
-- **Web Service**: Build Command `npm install && npm run build`, Start Command `npm start`. `dist/` is not in git; the build creates it on every deploy.
+- **Web Service**: Build Command `npm install && npm run build`, Start Command `npm start`. `dist/` is not in git; the build creates it on every deploy. **Since Stage 3 the schema comes from migrations**: run `node dist/db/migrate.js` before `npm start` (e.g. Start Command `node dist/db/migrate.js && npm start`). It applies only what's new, and is safe to run on every deploy.
 - **Static Site**: empty Build Command, Publish Directory `.` (`index.html` sits directly in `frontend/`). No env vars: `API_BASE_URL` is hard-coded in `bookappointment.js` and `admin-api.js`.
 - **Health Check Path**: `/health`.
 

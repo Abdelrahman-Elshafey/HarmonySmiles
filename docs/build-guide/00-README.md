@@ -6,7 +6,7 @@ This is a from-scratch, step-by-step walkthrough of how the HarmonySmiles backen
 
 It's written for someone who has never built a project like this before: a real API backed by a real database, with authentication, validation, and error handling done properly. If you follow these parts in order, typing the code out yourself (don't just copy-paste — you'll learn more typing it), you will end up with a working clone of this backend, and — more importantly — you'll understand *why every piece is where it is*.
 
-This guide only covers the **backend** (`backend/`) and the **database** (`database/schema.sql`), since that's where almost all of the actual engineering decisions live. The frontend is plain static HTML/CSS/JS with no build step — Part 12 covers just enough of it to show how it talks to the backend you'll have built.
+This guide only covers the **backend** (`backend/`) and the **database** (originally `database/schema.sql`, now the migrations in `backend/src/db/migrations/`, Part 16), since that's where almost all of the actual engineering decisions live. The frontend is plain static HTML/CSS/JS with no build step — Part 12 covers just enough of it to show how it talks to the backend you'll have built.
 
 ## Who this is for
 
@@ -51,6 +51,7 @@ Read them in order — each one assumes you've done the previous ones.
 | [13](13-deploying-to-render.md) | Deploying to Render | Taking it from your machine to the public internet, and the four ways that silently fails |
 | [14](14-tests-lint-and-ci.md) | Tests, Lint and CI | The automatic safety net: Vitest + Supertest, a Docker test DB, frozen clinic time, and GitHub Actions |
 | [15](15-config-logging-and-shutdown.md) | Config, Logging and Shutdown | One validated config file, pino request logs, a DB-aware health check, and stopping without cutting requests off |
+| [16](16-database-migrations.md) | Database Migrations | Replacing the hand-applied `schema.sql` with numbered, checksummed migrations, and letting the database enforce its own rules |
 
 ## A note on "why," repeated throughout
 

@@ -16,6 +16,7 @@ Apply the schema you built in Part 02 against this new database, using the Exter
 
 ```bash
 psql "<the External Database URL from Render's dashboard>" -f database/schema.sql
+# Since Part 16 there is no schema.sql: run the migrations instead (node dist/db/migrate.js, with the DB_* vars set).
 ```
 
 ## Step 2 — The backend Web Service, and the setting that trips up almost everyone first

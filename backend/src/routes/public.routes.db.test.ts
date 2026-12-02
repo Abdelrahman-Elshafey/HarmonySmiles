@@ -74,8 +74,26 @@ describe('public booking (database)', () => {
     expect(await countPatients()).toBe(2);
   });
 
-  it.fails('B3: a 300-character visit reason is a 400, not a 500', async () => {
+  // The three below pass through the API's validation today (B1-B3, fixed properly in Stage 4);
+  // the database rejects them, and the error middleware turns that into a 400 instead of a 500.
+  it('B3 backstop: a 300-character visit reason is a 400, not a 500', async () => {
     const res = await book({ visit_reason: 'x'.repeat(300) });
-    expect(res.status).toBe(400);
+    expect(res).toMatchObject({ status: 400, body: { success: false, message: 'A value is too long' } });
+  });
+
+  it('B1 backstop: 10:15 is not a clinic slot (400)', async () => {
+    const res = await book({ appointment_time: '10:15:00' });
+    expect(res).toMatchObject({ status: 400, body: { message: 'A value is not allowed' } });
+  });
+
+  it('B2 backstop: 31 February is a 400, not a 500', async () => {
+    const res = await book({ appointment_date: '2026-02-31' });
+    expect(res).toMatchObject({ status: 400, body: { message: 'Invalid date or time' } });
+  });
+
+  it("an empty email ('') is stored as NULL", async () => {
+    expect((await book({ email: '' })).status).toBe(201);
+    const { rows } = await query<{ email: string | null }>('SELECT email FROM patients');
+    expect(rows[0]?.email).toBeNull();
   });
 });
