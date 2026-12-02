@@ -4,7 +4,7 @@
 **Scope:** `backend/` and `database/`. The frontend stays as it is until a later pass, so every stage below keeps the current API responses (`{ success, message, data }`) and routes working for the existing pages.
 **How to use this file:** do the stages **in order**, with **one branch and one PR per stage** (`stage-01-tooling`, …). Each stage ends in something you can run and see working. When a stage is done, tick it in the [progress table](#progress) and note anything surprising.
 
-**Status (2026-12-02):** the owner has answered Q1–Q7. Hosting moves to the owner's VPS (Q6). Still to confirm for that move: the VPS datacenter location, the domain, and the Render DB's expiry date.
+**Status (2026-12-02):** the owner has answered Q1–Q7. **This is a portfolio project for now.** A real-clinic **v2** is planned in a few months and will revisit hosting location, the domain and data protection. Hosting moves to the owner's VPS at `harmonysmiles.aelshafey.com` (Q6). The Render free DB has **already expired**, so the live demo is down until Stage 0b.
 
 ---
 
@@ -16,9 +16,9 @@
 | Q2 | When does an appointment become NoShow automatically (B5)? | **At the end of the appointment's day, and only `Confirmed` appointments.** A `Pending` one that was never confirmed becomes `Cancelled` at the same point. Stage 5. |
 | Q3 | Max active (future, Pending or Confirmed) bookings per phone (S1)? | **2.** Stage 6. |
 | Q4 | Admin login (S5)? | **Keep the JWT**, hardened: shorter life (8 h) and a check on each request that the admin still exists. Stage 7. |
-| Q5 | Real patients in production? | **None yet.** The DB is on Render's **free** plan, which is deleted after 30 days + a 14-day grace period, with no backups. This needs a solution (Q6). |
-| Q6 | Where should the DB (and the API) run? | **The owner's existing OVH VPS** (UrConnection's: Docker, Caddy, backups). About $0 extra, and the data is tiny (≈1.5 MB/year). See [DEPLOYMENT.md §1](DEPLOYMENT.md#1-the-database-problem-decided-q6). Stage 0b. |
-| Q7 | Git flow? | `origin` = **`Abdelrahman-Elshafey/HarmonySmiles`** (the owner's account, renamed from BoudiHamed). Branch from `origin/dev`, PR into `dev`, release `dev` → `main`. **Ask the owner before every push.** |
+| Q5 | Real patients in production? | **None.** Portfolio project for now; the real clinic comes as v2 later. The Render free DB has already expired (only test data was lost). |
+| Q6 | Where should the DB (and the API) run? | **The owner's existing OVH VPS** (UrConnection's: Docker, Caddy, backups), domain **`harmonysmiles.aelshafey.com`**. About $0 extra, and the data is tiny (≈1.5 MB/year). The VPS is probably not in Europe; that's accepted for the portfolio phase and gets revisited for v2. See [DEPLOYMENT.md §1](DEPLOYMENT.md#1-the-database-problem-decided-q6). Stage 0b. |
+| Q7 | Git flow? | `origin` = **`Abdelrahman-Elshafey/HarmonySmiles`** (the owner's account, renamed from BoudiHamed). Branch from `origin/dev`; every PR goes **only into `dev` of the owner's repo**. Push only the stage branch, and ask first. Leave `main` and the collaborator's repo (`upstream`, GiovannaMagistrati) alone until the end of the plan. |
 
 ## 2. Decisions taken (from UrConnection, adapted)
 
@@ -46,8 +46,8 @@
 ### Stage 0b: Move to the VPS (`stage-00b-vps`). Decided in Q6
 - A Dockerfile for the API, a compose file for the API + Postgres (+ the static frontend) on the VPS, a Caddy site block, and backups added to the VPS's existing backup job. There are no real patients, so no data needs to move.
 - One domain for site and API (`/api/*` → API), so CORS goes away. Update `API_BASE_URL` in the two frontend files.
-- Needs from the owner: the VPS datacenter location (Europe for Swiss patient data), the domain (a subdomain of `aelshafey.com` or the clinic's own), and the Render DB's expiry date.
-- Comes after Stage 1, so it ships with tests and CI. If the Render DB expires first, a fresh free DB plus `schema.sql` and the seed bridges the gap (only test data is lost).
+- Domain: `harmonysmiles.aelshafey.com` (Cloudflare DNS, like UrConnection). The Render DB has already expired, so the Render setup is retired by this stage.
+- Comes after Stage 1, so it ships with tests and CI.
 
 ### Stage 1: Safety net (`stage-01-tooling`). Fixes T1, T2, T4, S2, D7
 - `npm audit fix`. ESLint, a `typecheck` script, Vitest + Supertest.
@@ -107,5 +107,5 @@
 | 5 Admin workflow rules | – | |
 | 6 Abuse protection | – | |
 | 7 Admin auth | – | |
-| 8 Production data | – | hosting per Q6 |
+| 8 Production data | – | mostly v2 (real clinic): EU hosting, backups policy, patient delete/export, audit log |
 | 9 Code shape (optional) | – | |
