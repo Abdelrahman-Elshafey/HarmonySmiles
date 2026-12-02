@@ -33,6 +33,8 @@ src/db/migrate.ts                      the CLI: npm run db:migrate / db:reset
 ```
 Migration 0001_initial was changed after it ran. Revert the edit and add a new migration instead.
 ```
+One detail that's easy to miss: the hash is computed after turning Windows line endings (CRLF) into LF. git checks the same file out as CRLF on Windows and LF on Linux, and without that step, running the migrator from your PC against the server's database would report every migration as "changed".
+
 To change something, always add the next number. Migrations are **forward-only**: to undo something, write a new migration that reverses it. That's also how you'd fix a mistake on a production database with real data.
 
 ## Migration 0002: let the database enforce its own rules
