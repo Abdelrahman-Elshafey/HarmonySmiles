@@ -31,7 +31,7 @@ export const listPatientsService = async (filters: ListPatientsFilters): Promise
             (${currentYearParam}::int - birth_year) AS age, gender, email, created_at, updated_at
      FROM patients
      ${whereClause}
-     ORDER BY medical_record_number`,
+     ORDER BY id`, // registration order: MRNs sort as text, so HS-2026-10000 would come before HS-2026-9999 (B10)
     params
   );
 

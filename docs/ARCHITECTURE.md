@@ -40,7 +40,7 @@ backend/
     routes/admin.routes.ts      # POST /login, then authMiddleware, then every protected admin route
     controllers/                # appointments (public), admin, auth: read validated input, call a service, send JSON
     services/
-      appointment.service.ts    # booking transaction, slots, admin list/get/status changes/delete, NoShow sweep
+      appointment.service.ts    # booking transaction, slots, admin list/get/delete, STATUS_TRANSITIONS + changeAppointmentStatus(), end-of-day sweep (closeFinishedDays)
       patient.service.ts        # patient list + one patient (age derived from birth_year)
       auth.service.ts           # login: bcrypt compare (dummy hash when the user doesn't exist), sign JWT
     middlewares/
@@ -98,15 +98,15 @@ Base path `/api`. ✔ = needs `Authorization: Bearer <token>`.
 | POST | `/admin/login` | – | `loginSchema` | `{ token, admin }`, or 401 with the same message for an unknown user and a wrong password. |
 | GET | `/admin/appointments?status=&search=&date_range=` | ✔ | `listAppointmentsSchema` | Appointments joined with patient name/phone/MRN, ordered by date and time. `date_range` ∈ today, tomorrow, week (Mon–Sun), month, upcoming, previous. |
 | GET | `/admin/appointments/:id` | ✔ | `appointmentIdParamSchema` | One appointment with its patient, or 404. |
-| PATCH | `/admin/appointments/:id/confirm` | ✔ | same | Status becomes Confirmed (409 if the slot is now taken by another appointment). |
-| PATCH | `/admin/appointments/:id/cancel` | ✔ | same | Status becomes Cancelled. |
-| PATCH | `/admin/appointments/:id/complete` | ✔ | same | Status becomes Completed. 409 before the appointment's date and time. |
-| PATCH | `/admin/appointments/:id/no-show` | ✔ | same | Status becomes NoShow. 409 before the appointment's date and time. |
+| PATCH | `/admin/appointments/:id/confirm` | ✔ | same | Pending → Confirmed, while the appointment's day hasn't ended. Otherwise 409. |
+| PATCH | `/admin/appointments/:id/cancel` | ✔ | same | Pending or Confirmed → Cancelled. Otherwise 409. |
+| PATCH | `/admin/appointments/:id/complete` | ✔ | same | Pending, Confirmed or NoShow → Completed, once the appointment has started. Otherwise 409. |
+| PATCH | `/admin/appointments/:id/no-show` | ✔ | same | Pending, Confirmed or Completed → NoShow, once the appointment has started. Otherwise 409. |
 | DELETE | `/admin/appointments/:id` | ✔ | same | Hard delete. |
-| GET | `/admin/patients?search=` | ✔ | `listPatientsSchema` | Patients (`age` instead of `birth_year`), search over name, phone and MRN. |
+| GET | `/admin/patients?search=` | ✔ | `listPatientsSchema` | Patients in registration order (`ORDER BY id`), `age` instead of `birth_year`, search over name, phone and MRN. |
 | GET | `/admin/patients/:id` | ✔ | `patientIdParamSchema` | `{ patient, upcomingAppointments, pastAppointments }`. |
 
-Today the status actions work from **any** status (B6); only the dashboard disables the invalid options.
+The status actions follow `STATUS_TRANSITIONS` in `appointment.service.ts` (one table: target status, allowed `from` statuses, time rule). `changeAppointmentStatus()` applies it inside one `UPDATE … WHERE id = $1 AND status = ANY($3) [AND time rule] RETURNING *`; when no row matches, it reads the row only to answer 404 (no such id) or 409 (with the reason). **Cancelled is final.** The dashboard disables the same options, as UX only.
 
 ## 5. Database (`backend/src/db/migrations/`)
 
@@ -137,10 +137,10 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 | Slots count as taken only while their appointment is Pending or Confirmed | slot query + the partial index |
 | Same patient = same phone + first name + last name (case-insensitive) + birth year (Q1); anything else is a new patient. A returning patient's new email replaces the old one; an empty email keeps it | `createAppointmentService` (`INSERT … ON CONFLICT … DO UPDATE`) + `unique_patient_identity` |
 | Phones are stored as `+` and 10–15 digits: `00` becomes `+`, spaces, dashes, dots and `(0)` are dropped, a number without a country code is rejected | `utils/phone.ts`, `validators/common.ts`, DB `check_phone_format` |
-| Pending or Confirmed appointments whose start time has passed become NoShow on the next **admin read** (lazy sweep, no cron) | `markPastAppointmentsAsNoShow` (B5, changing in Stage 5 to end of day, Confirmed only) |
-| Complete or NoShow only once the appointment's date and time have arrived | `hasAppointmentDateTimePassed` |
+| After an appointment's **day** has ended: Confirmed → NoShow, Pending → Cancelled (Q2). Applied lazily before each admin read (no cron), so a patient in the chair is never flagged | `closeFinishedDays` |
+| Allowed status changes, incl. "complete/no-show only once started" and "confirm only while the day lasts" | `STATUS_TRANSITIONS` |
 | Age = clinic's current year − `birth_year`, computed per query and never stored | `patient.service.ts` |
-| Patient profile split: upcoming = date ≥ today (date only, B12) | `listAppointmentsByPatientIdService` |
+| Patient profile split by date **and** time: past = the start time has arrived | `listAppointmentsByPatientIdService` (`hasAppointmentDateTimePassed`) |
 
 **Clinic time.** `getClinicNow()` returns a `Date` whose *local* fields equal the current Zurich wall-clock time (made with `toLocaleString` and parsed back). Compare it only with dates built from local fields (`new Date(y, m-1, d)`). The trick can misread during the *server's own* DST change; Render runs in UTC, so it isn't affected.
 
@@ -156,10 +156,10 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 | Suite | Files | Needs | What it covers |
 |---|---|---|---|
 | `npm test` | `src/**/*.test.ts` | nothing | slots, clinic time, zod schemas, HTTP answers that never reach a service (validation, auth, bad JSON, health) |
-| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient identity (Q1: family on one phone, case-insensitive names, normalized phones, email update), the clinic-year MRN, the trimmed booking response, login, admin list/confirm/complete/delete, the NoShow sweep, patient profile, the migrator (re-run, edited/deleted/failing migrations), every DB constraint |
+| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient identity (Q1: family on one phone, case-insensitive names, normalized phones, email update), the clinic-year MRN, the trimmed booking response, login, admin list/delete, every status-transition rule (incl. 404 vs 409), the end-of-day sweep (Q2), patient profile split by time, patient order, the migrator (re-run, edited/deleted/failing migrations), every DB constraint |
 
 - Time is frozen with `setNow(isoUtc)`, which fakes `Date` only. The default is `MONDAY_9AM_ZURICH` (Mon 2 March 2026, 09:00 Zurich).
-- Known audit bugs are `it.fails('B…: <correct behavior>')`. They pass while the bug exists; after the fix, turn them into `it`. Currently: B6 (DB).
+- Known audit bugs are `it.fails('B…: <correct behavior>')`. They pass while the bug exists; after the fix, turn them into `it`. Currently: none.
 - The DB suite resets with `TRUNCATE … RESTART IDENTITY` before each test, so ids and MRNs start at 1.
 - Why the suite looks like this: [build-guide Part 14](build-guide/14-tests-lint-and-ci.md).
 
