@@ -4,7 +4,7 @@
 **Scope:** `backend/` and `database/`. The frontend stays as it is until a later pass, so every stage below keeps the current API responses (`{ success, message, data }`) and routes working for the existing pages.
 **How to use this file:** do the stages **in order**, with **one branch and one PR per stage** (`stage-01-tooling`, …). Each stage ends in something you can run and see working. When a stage is done, tick it in the [progress table](#progress) and note anything surprising.
 
-**Status (2026-12-02):** the owner answered Q1–Q5 and Q7. Q6 (where the DB lives) is still open; see [DEPLOYMENT.md §1](DEPLOYMENT.md#1-the-database-problem-open-decision-q6).
+**Status (2026-12-02):** the owner has answered Q1–Q7. Hosting moves to the owner's VPS (Q6). Still to confirm for that move: the VPS datacenter location, the domain, and the Render DB's expiry date.
 
 ---
 
@@ -17,7 +17,7 @@
 | Q3 | Max active (future, Pending or Confirmed) bookings per phone (S1)? | **2.** Stage 6. |
 | Q4 | Admin login (S5)? | **Keep the JWT**, hardened: shorter life (8 h) and a check on each request that the admin still exists. Stage 7. |
 | Q5 | Real patients in production? | **None yet.** The DB is on Render's **free** plan, which is deleted after 30 days + a 14-day grace period, with no backups. This needs a solution (Q6). |
-| Q6 | Where should the DB (and the API) run? | **Open.** Options and recommendation in [DEPLOYMENT.md §1](DEPLOYMENT.md#1-the-database-problem-open-decision-q6): Neon free now, then Render paid or the owner's VPS before real patients. |
+| Q6 | Where should the DB (and the API) run? | **The owner's existing OVH VPS** (UrConnection's: Docker, Caddy, backups). About $0 extra, and the data is tiny (≈1.5 MB/year). See [DEPLOYMENT.md §1](DEPLOYMENT.md#1-the-database-problem-decided-q6). Stage 0b. |
 | Q7 | Git flow? | `origin` = **`Abdelrahman-Elshafey/HarmonySmiles`** (the owner's account, renamed from BoudiHamed). Branch from `origin/dev`, PR into `dev`, release `dev` → `main`. **Ask the owner before every push.** |
 
 ## 2. Decisions taken (from UrConnection, adapted)
@@ -43,9 +43,11 @@
 - Write `docs/ARCHITECTURE.md` (file map, request flow, API, DB schema, business rules) and `docs/DEPLOYMENT.md` (Render setup, gotchas, seeding, the DB-hosting problem). Delete the root `ARCHITECTURE.md`. Standing rules go in `.agents/rules/general-rules.md`; the original spec stays as written, with a note that `docs/` wins.
 - `git rm -r --cached backend/dist`, and add `dist` to `backend/.gitignore`. Render builds it on deploy. Build-guide Parts 01 and 13 updated to match.
 
-### Stage 0b: Move the DB off the expiring free plan (`stage-00b-db-host`). Waits for Q6
-- Create the new DB, apply `schema.sql`, seed the admin, switch the Render env vars, delete the old free DB. There are no real patients, so no data needs to move.
-- Do this **before the Render free DB's 30 days run out**.
+### Stage 0b: Move to the VPS (`stage-00b-vps`). Decided in Q6
+- A Dockerfile for the API, a compose file for the API + Postgres (+ the static frontend) on the VPS, a Caddy site block, and backups added to the VPS's existing backup job. There are no real patients, so no data needs to move.
+- One domain for site and API (`/api/*` → API), so CORS goes away. Update `API_BASE_URL` in the two frontend files.
+- Needs from the owner: the VPS datacenter location (Europe for Swiss patient data), the domain (a subdomain of `aelshafey.com` or the clinic's own), and the Render DB's expiry date.
+- Comes after Stage 1, so it ships with tests and CI. If the Render DB expires first, a fresh free DB plus `schema.sql` and the seed bridges the gap (only test data is lost).
 
 ### Stage 1: Safety net (`stage-01-tooling`). Fixes T1, T2, T4, S2, D7
 - `npm audit fix`. ESLint, a `typecheck` script, Vitest + Supertest.
@@ -97,7 +99,7 @@
 | Stage | Status | Notes |
 |---|---|---|
 | 0 Docs and conventions | done (2026-12-02), not pushed yet | Audit, plan, CLAUDE.md, docs/ARCHITECTURE.md, docs/DEPLOYMENT.md, `.agents/rules/`; `dist/` untracked. Dropped Kysely from the plan (the spec says no ORM). |
-| 0b DB off the free plan | – | waits for Q6 |
+| 0b Move to the VPS | – | decided 2026-12-02 |
 | 1 Safety net | – | |
 | 2 Config and reliability | – | |
 | 3 Migrations | – | |

@@ -2,7 +2,7 @@
 
 Today: three Render resources: **Postgres** (free plan), the backend as a **Web Service**, and the frontend as a **Static Site**. Everything here was learned getting the first deploy to work. Check this list before treating a deploy problem as new.
 
-## 1. The database problem (open decision Q6)
+## 1. The database problem (decided: Q6)
 
 A **free Render Postgres expires 30 days after it is created**. After a 14-day grace period Render **deletes it with all its data**, and free databases have no backups ([Render docs](https://render.com/docs/free)). This is fine for testing, and impossible once real patients book.
 
@@ -12,7 +12,7 @@ A **free Render Postgres expires 30 days after it is created**. After a 14-day g
 | **B. Neon free Postgres** | $0 | Doesn't expire. 1 GB per project. Only `DB_*` env vars change (and `DB_SSL=true`). | Scales to zero after 5 min idle (first query is a bit slower). Free tier, so no guarantees for production. |
 | **C. The owner's existing VPS** (UrConnection's, Docker + Caddy + backups already set up) | $0 extra | Full control and the same skills as UrConnection. Backups already exist. | Shares one server with another project. More to run yourself. Needs a (sub)domain. |
 
-**Recommendation:** now, while there are only test bookings, move the DB to **Neon (B)** so nothing expires. Decide between **A** and **C** before the first real patient (Stage 8). Moving later is just `pg_dump` / `pg_restore` plus new env vars, because the app only knows the `DB_*` variables.
+**Decision (2026-12-02): C, the owner's VPS** (OVH VPS-1: 2 vCores, 4 GB RAM, 40 GB NVMe, daily backup, already runs UrConnection at about 150 MB RAM). Estimated load: ≈350 bytes per appointment, at most about 4,000 appointments a year = **≈1.5 MB/year**, under 50 MB after 10 years. Postgres + the API need about 150–200 MB RAM. Extra cost: **$0**. Plan: MASTER_PLAN Stage 0b. Until then, everything below describes the current Render setup.
 
 ## 2. Render settings that must be right
 - **Root Directory** set per service: `backend` (Web Service) and `frontend` (Static Site). There's no root `package.json`, so an empty Root Directory fails the build at once.
