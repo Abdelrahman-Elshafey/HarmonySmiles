@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { generateAvailableSlots } from './generateSlots.js';
+import { CLINIC_SLOT_TIMES, generateAvailableSlots } from './generateSlots.js';
 import { MONDAY_9AM_ZURICH, setNow } from '../test/helpers.js';
 
 describe('generateAvailableSlots', () => {
@@ -12,6 +12,17 @@ describe('generateAvailableSlots', () => {
     expect(slots).toHaveLength(16);
     expect(slots[0]).toBe('10:00:00');
     expect(slots.at(-1)).toBe('17:30:00');
+  });
+
+  it('CLINIC_SLOT_TIMES is the full day: what the validator accepts', () => {
+    expect(CLINIC_SLOT_TIMES).toHaveLength(16);
+    expect(CLINIC_SLOT_TIMES).toContain('12:30:00');
+    expect(CLINIC_SLOT_TIMES).not.toContain('12:15:00');
+  });
+
+  it('returns nothing for an impossible date', () => {
+    setNow(MONDAY_9AM_ZURICH);
+    expect(generateAvailableSlots('2026-02-31', [])).toEqual([]);
   });
 
   it('returns nothing on Saturday and Sunday', () => {

@@ -39,6 +39,9 @@ export interface CreateAppointmentDTO {
   notes?: string;
 }
 
+// POST /api/appointments returns only this (S7): no internal ids.
+export type BookingConfirmation = Pick<Appointment, 'appointment_date' | 'appointment_time' | 'status'>;
+
 export interface UpdateAppointmentDTO {
   status?: AppointmentStatus;
   notes?: string;

@@ -1,85 +1,77 @@
 import { query, withTransaction } from '../config/db.js';
 import { DatabaseError } from 'pg';
-import { Appointment, AppointmentStatus, AppointmentWithPatient, CreateAppointmentDTO } from '../types/appointment.types.js';
+import type {
+  Appointment,
+  AppointmentStatus,
+  AppointmentWithPatient,
+  BookingConfirmation,
+  CreateAppointmentDTO,
+} from '../types/appointment.types.js';
 import { AppError } from '../utils/AppError.js';
 import { generateAvailableSlots } from '../utils/generateSlots.js';
 import {
   DateRangePreset,
+  getClinicNow,
   getDateRangeForPreset,
   getClinicNowDateTime,
   getClinicTodayISODate,
   hasAppointmentDateTimePassed,
 } from '../utils/clinicTime.js';
 
-export const createAppointmentService = async (data: CreateAppointmentDTO): Promise<Appointment> => {
+// Who a booking belongs to (Q1): same phone + first name + last name + birth year = the same patient
+// (names compared case-insensitively), otherwise a new patient. One statement does both cases:
+// INSERT, or on conflict with unique_patient_identity, UPDATE. Either way RETURNING gives the id,
+// and concurrent bookings by the same new patient can't create two rows.
+const UPSERT_PATIENT_SQL = `
+  INSERT INTO patients (id, medical_record_number, first_name, last_name, phone, birth_year, gender, email)
+  VALUES (
+    nextval('patients_id_seq'),
+    'HS-' || $7::text || '-' || lpad(currval('patients_id_seq')::text, 4, '0'),
+    $1, $2, $3, $4, $5, $6
+  )
+  ON CONFLICT (phone, lower(first_name), lower(last_name), birth_year)
+  DO UPDATE SET email = COALESCE(EXCLUDED.email, patients.email)
+  RETURNING id
+`;
+
+export const createAppointmentService = async (data: CreateAppointmentDTO): Promise<BookingConfirmation> => {
   try {
     return await withTransaction(async (client) => {
-      // 1. Insert patient; MRN is derived from the new row's own id (nextval/currval).
-      // ON CONFLICT(phone) avoids duplicate patients on concurrent signups.
-      const upsertPatientText = `
-        INSERT INTO patients (id, medical_record_number, first_name, last_name, phone, birth_year, gender, email)
-        VALUES (
-          nextval('patients_id_seq'),
-          'HS-' || to_char(now(), 'YYYY') || '-' || lpad(currval('patients_id_seq')::text, 4, '0'),
-          $1, $2, $3, $4, $5, $6
-        )
-        ON CONFLICT (phone) DO NOTHING
-        RETURNING id
-      `;
-      const upsertPatientRes = await client.query<{ id: number }>(upsertPatientText, [
+      // A returning patient who gives an email updates it; one who leaves it empty keeps the old one.
+      // The MRN year is the clinic's year, not the DB server's (B11: UTC is still last year on 1 Jan at 00:30 in Zurich).
+      const patientRes = await client.query<{ id: number }>(UPSERT_PATIENT_SQL, [
         data.first_name,
         data.last_name,
         data.phone,
         data.birth_year,
         data.gender,
-        data.email || null, // '' means "no email": store NULL (the DB rejects '')
+        data.email ?? null,
+        String(getClinicNow().getFullYear()),
       ]);
-
-      let patientId: number;
-
-      const [insertedPatient] = upsertPatientRes.rows;
-
-      if (insertedPatient) {
-        // New patient
-        patientId = insertedPatient.id;
-      } else {
-        // Phone already exists, fetch its id
-        const patientCheckRes = await client.query<{ id: number }>(
-          'SELECT id FROM patients WHERE phone = $1 LIMIT 1',
-          [data.phone]
-        );
-        const [existingPatient] = patientCheckRes.rows;
-        if (!existingPatient) {
-          throw new Error('failed to insert the new patient data');
-        }
-        patientId = existingPatient.id;
+      const [patient] = patientRes.rows;
+      if (!patient) {
+        throw new Error('Patient upsert returned no row');
       }
 
-      // 2. Insert appointment
-      const insertAppointmentText = `
-        INSERT INTO appointments (patient_id, appointment_date, appointment_time, visit_reason, notes)
-        VALUES ($1, $2, $3, $4, $5)
-        RETURNING *
-      `;
-      const appointmentRes = await client.query<Appointment>(insertAppointmentText, [
-        patientId,
-        data.appointment_date,
-        data.appointment_time,
-        data.visit_reason ?? null,
-        data.notes ?? null,
-      ]);
-
-      // Verify the insert succeeded before committing
-      const [createdAppointment] = appointmentRes.rows;
-      if (!createdAppointment) {
-        throw new Error('failed to book the appointment');
+      // Only what the confirmation needs: internal ids (patient_id, id) would reveal how many
+      // patients and bookings the clinic has (S7).
+      const appointmentRes = await client.query<BookingConfirmation>(
+        `INSERT INTO appointments (patient_id, appointment_date, appointment_time, visit_reason, notes)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING appointment_date, appointment_time, status`,
+        [patient.id, data.appointment_date, data.appointment_time, data.visit_reason ?? null, data.notes ?? null]
+      );
+      const [booking] = appointmentRes.rows;
+      if (!booking) {
+        throw new Error('Appointment insert returned no row');
       }
 
-      return createdAppointment;
+      return booking;
     });
   } catch (error: unknown) {
+    // Two people can see the same free slot; the second INSERT hits the partial unique index (B13).
     if (error instanceof DatabaseError && error.constraint === 'unique_active_appointment') {
-      throw new AppError('failed to book the appointment try again later.', 409);
+      throw new AppError('This time was just booked by someone else. Please pick another slot.', 409);
     }
 
     throw error;

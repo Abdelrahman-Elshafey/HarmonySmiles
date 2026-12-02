@@ -1,5 +1,7 @@
 # Part 07 — Clinic Time & Available Slots
 
+> **Since Part 17** every `date.split('-')` below is replaced by one helper, `parseISODate()`, which also rejects impossible dates such as 31 February.
+
 Part 06 used a function — `getClinicNow()` — that doesn't exist yet. This part builds it, along with everything else needed for the second public endpoint, `GET /available-slots`. It's worth its own part because "what time is it, really, for the purposes of this app" turns out to be a surprisingly deep question, and getting it wrong is one of the easiest ways to ship a subtly broken booking system.
 
 ## Step 1 — The core problem: three different clocks

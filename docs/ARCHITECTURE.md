@@ -47,17 +47,18 @@ backend/
       validate.middleware.ts    # validate(schema): parses {body, query, params}, replaces them with parsed output
       error.middleware.ts       # notFoundMiddleware (JSON 404); errorMiddleware: ZodError→400, AppError→statusCode, body-parser 4xx kept (bad JSON 400, too large 413), else 500 + req.log.error
       auth.middleware.ts        # Bearer token → req.admin, or 401
-      validators/               # zod schemas: appointment, general (slots), login, admin
+      validators/               # zod schemas: appointment, general (slots), login, admin; common.ts = isoDate(), phone
     utils/
-      clinicTime.ts             # Europe/Zurich "now", closed days, booking window, date-range presets
-      generateSlots.ts          # pure: free 30-min slots for a date, given the booked times
+      clinicTime.ts             # Europe/Zurich "now", parseISODate() (the only date parser), closed days, booking window, date-range presets
+      generateSlots.ts          # CLINIC_SLOT_TIMES (every bookable time) + pure: free slots for a date, given the booked times
+      phone.ts                  # normalizePhone(): '0041 79…' / '+41 (0)79…' → '+4179…'; PHONE_PATTERN
       jwt.ts                    # signToken / verifyToken, HS256, 1 day
       logger.ts                 # pino: JSON in production, pino-pretty in development, silent in tests
       shutdown.ts               # createShutdown(): close server, then pool, then exit; forced exit after 10 s
       AppError.ts               # Error + statusCode
     types/                      # hand-written interfaces per domain, express.d.ts adds req.admin
     constants/appointment.constants.ts  # ALLOWED_APPOINTMENT_STATUSES
-    db/migrations/              # 0001_initial (the original schema), 0002_constraints; index.ts = the ordered list
+    db/migrations/              # 0001_initial (the original schema), 0002_constraints, 0003_patient_identity; index.ts = the ordered list
     db/migrator.ts              # runMigrations(client): advisory lock, one transaction each, checksums in schema_migrations
     db/migrate.ts               # CLI: npm run db:migrate / db:reset (dist/db/migrate.js in production)
     test/globalSetup.ts         # DB tests: create harmonysmiles_test if needed, rebuild it from the migrations (refuses non-*_test names)
@@ -93,7 +94,7 @@ Base path `/api`. ✔ = needs `Authorization: Bearer <token>`.
 | GET | `/health` (no `/api` prefix) | – | – | Liveness: `{ status: 'ok' }`. Doesn't touch the DB, so it's cheap for a platform's health check. Not logged. |
 | GET | `/health/db` | – | – | Readiness: `SELECT 1`, then `{ status: 'ok', db: 'up' }`, or 503 `{ status: 'error', db: 'down' }`. |
 | GET | `/available-slots?date=YYYY-MM-DD` | – | `availableSlotsSchema` | Free 30-min slots (`'HH:MM:SS'[]`). The date must be today up to 1 month ahead. |
-| POST | `/appointments` | – | `createAppointmentSchema` | Book: upsert the patient by phone, then insert the appointment (transaction). 201, or 409 if the slot is taken. |
+| POST | `/appointments` | – | `createAppointmentSchema` | Book: find or create the patient (phone + name + birth year), then insert the appointment (transaction). 201 with only `{ appointment_date, appointment_time, status }`, or 409 if the slot was just taken. |
 | POST | `/admin/login` | – | `loginSchema` | `{ token, admin }`, or 401 with the same message for an unknown user and a wrong password. |
 | GET | `/admin/appointments?status=&search=&date_range=` | ✔ | `listAppointmentsSchema` | Appointments joined with patient name/phone/MRN, ordered by date and time. `date_range` ∈ today, tomorrow, week (Mon–Sun), month, upcoming, previous. |
 | GET | `/admin/appointments/:id` | ✔ | `appointmentIdParamSchema` | One appointment with its patient, or 404. |
@@ -114,14 +115,14 @@ The schema is the sum of the migrations, applied in order by `runMigrations` and
 | Table | Columns | Notes |
 |---|---|---|
 | `admins` | id, username (unique), password_hash (bcrypt), created_at, updated_at | Created only by `seed.ts`. |
-| `patients` | id, medical_record_number (unique), first_name, last_name, phone (**unique**), birth_year, gender (`Male`/`Female`), email?, created_at, updated_at | One patient per phone today (B4, changing in Stage 4). CHECKs: phone `^\+?[0-9]{10,15}$`, birth_year 1900–2100, names not blank, email not `''`. |
+| `patients` | id, medical_record_number (unique), first_name, last_name, phone, birth_year, gender (`Male`/`Female`), email?, created_at, updated_at | **`unique_patient_identity`** on (phone, lower(first_name), lower(last_name), birth_year): one phone can hold a whole family, but the same person only once. CHECKs: phone `^\+[0-9]{10,15}$`, birth_year 1900–2100, names not blank, email not `''`. |
 | `appointments` | id, patient_id → patients (**ON DELETE RESTRICT**), appointment_date `DATE`, appointment_time `TIME`, visit_reason? (max 255), notes?, status (Pending, Confirmed, Completed, Cancelled, NoShow; default Pending, NOT NULL), created_at, updated_at | CHECK `check_appointment_slot`: time 10:00–17:30 on :00 or :30. |
 
 All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `set_updated_at()` trigger on every UPDATE (the services don't touch it).
 
 - **`unique_active_appointment`**: a partial unique index on `appointments (appointment_date, appointment_time) WHERE status IN ('Pending', 'Confirmed')`. This is the double-booking guard. A slot frees up again once its appointment is Cancelled, Completed or NoShow. Services catch it by constraint name and return 409.
-- **MRN** = `'HS-' || year || '-' || lpad(id, 4, '0')`, built in the same `INSERT` from the row's own `nextval`/`currval`, so it can't race or drift from the id.
-- **Indexes**: `idx_appointments_date`, `idx_appointments_patient`. `patients.phone` and `medical_record_number` are indexed through their `UNIQUE` constraints.
+- **MRN** = `'HS-' || clinic year || '-' || lpad(id, 4, '0')`, built in the same `INSERT` from the row's own `nextval`/`currval`, so it can't race or drift from the id. The year is passed in from `getClinicNow()`, not the DB's `now()`. A returning patient's booking still uses up a sequence value, so MRNs can have gaps (cosmetic).
+- **Indexes**: `idx_appointments_date`, `idx_appointments_patient`. `medical_record_number` is indexed through its `UNIQUE` constraint, and lookups by phone use `unique_patient_identity` (phone is its first column).
 - **DATE handling**: `db.ts` sets the pg type parser for OID 1082 to return the raw `'YYYY-MM-DD'` text. pg's default builds a JS `Date` at server-local midnight, which serialized a day early on a UTC+ machine. `TIME` already comes back as `'HH:MM:SS'`. Timestamps are `TIMESTAMPTZ` (real instants).
 - The date and time are stored as clinic-local wall-clock values without a zone, which is fine for a single clinic.
 
@@ -129,12 +130,13 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 
 | Rule | Where |
 |---|---|
-| Open 10:00–18:00, 30-min slots (last one 17:30) | `generateSlots.ts` (the booking endpoint doesn't check the time yet: B1) |
+| Open 10:00–18:00, 30-min slots (last one 17:30). A booking must use one of these times | `CLINIC_SLOT_TIMES` in `generateSlots.ts`, used by the slots and the booking validator; DB `check_appointment_slot` as the backstop |
 | Closed Saturday and Sunday | `clinicTime.ts` `CLOSED_WEEKDAYS`, used by the slots and the booking validator |
 | Book only in the future, and at most "same day next month" (clamped to the month's last day: 31 Jan → 28/29 Feb) | `appointment.validator.ts`, `general.validator.ts`, `clinicTime.getMaxBookableDate()` |
 | Today's slots exclude times that have passed | `generateAvailableSlots` |
 | Slots count as taken only while their appointment is Pending or Confirmed | slot query + the partial index |
-| Returning patient = same phone. The existing record is reused, and new details are ignored | `createAppointmentService` (B4, changing in Stage 4 to phone + name + birth year) |
+| Same patient = same phone + first name + last name (case-insensitive) + birth year (Q1); anything else is a new patient. A returning patient's new email replaces the old one; an empty email keeps it | `createAppointmentService` (`INSERT … ON CONFLICT … DO UPDATE`) + `unique_patient_identity` |
+| Phones are stored as `+` and 10–15 digits: `00` becomes `+`, spaces, dashes, dots and `(0)` are dropped, a number without a country code is rejected | `utils/phone.ts`, `validators/common.ts`, DB `check_phone_format` |
 | Pending or Confirmed appointments whose start time has passed become NoShow on the next **admin read** (lazy sweep, no cron) | `markPastAppointmentsAsNoShow` (B5, changing in Stage 5 to end of day, Confirmed only) |
 | Complete or NoShow only once the appointment's date and time have arrived | `hasAppointmentDateTimePassed` |
 | Age = clinic's current year − `birth_year`, computed per query and never stored | `patient.service.ts` |
@@ -154,10 +156,10 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 | Suite | Files | Needs | What it covers |
 |---|---|---|---|
 | `npm test` | `src/**/*.test.ts` | nothing | slots, clinic time, zod schemas, HTTP answers that never reach a service (validation, auth, bad JSON, health) |
-| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient reuse, login, admin list/confirm/complete/delete, the NoShow sweep, patient profile, the migrator (re-run, edited/deleted/failing migrations), every DB constraint, the 400 backstop |
+| `npm run test:db` | `src/**/*.db.test.ts` | Docker Postgres (`db:up`) | booking transaction, 409 on a taken slot, rebooking a cancelled slot, patient identity (Q1: family on one phone, case-insensitive names, normalized phones, email update), the clinic-year MRN, the trimmed booking response, login, admin list/confirm/complete/delete, the NoShow sweep, patient profile, the migrator (re-run, edited/deleted/failing migrations), every DB constraint |
 
 - Time is frozen with `setNow(isoUtc)`, which fakes `Date` only. The default is `MONDAY_9AM_ZURICH` (Mon 2 March 2026, 09:00 Zurich).
-- Known audit bugs are `it.fails('B…: <correct behavior>')`. They pass while the bug exists; after the fix, turn them into `it`. Currently: B1, B2, B3 (fast; the DB already blocks these, see the backstop tests) and B4, B6 (DB).
+- Known audit bugs are `it.fails('B…: <correct behavior>')`. They pass while the bug exists; after the fix, turn them into `it`. Currently: B6 (DB).
 - The DB suite resets with `TRUNCATE … RESTART IDENTITY` before each test, so ids and MRNs start at 1.
 - Why the suite looks like this: [build-guide Part 14](build-guide/14-tests-lint-and-ci.md).
 

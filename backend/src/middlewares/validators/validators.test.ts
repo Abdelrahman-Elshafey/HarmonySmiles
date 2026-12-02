@@ -22,9 +22,11 @@ describe('createAppointmentSchema', () => {
     expect(result.data?.body.birth_year).toBe(1990);
   });
 
-  it('rejects a time that already passed today', () => {
-    expect(messages(book({ appointment_date: '2026-03-02', appointment_time: '08:30:00' })))
-      .toContain('Appointment must be in the future');
+  it('rejects a slot that already passed today', () => {
+    setNow('2026-03-02T10:00:00Z'); // Monday 11:00 in Zurich
+    expect(messages(book({ appointment_date: '2026-03-02', appointment_time: '10:30:00' })))
+      .toEqual(['Appointment must be in the future']);
+    expect(book({ appointment_date: '2026-03-02', appointment_time: '11:30:00' }).success).toBe(true);
   });
 
   it('rejects Saturday and Sunday', () => {
@@ -42,23 +44,48 @@ describe('createAppointmentSchema', () => {
     expect(messages(book({ first_name: 'Al' }))).toContain('First name must be at least 3 characters');
   });
 
-  it('requires a phone of 10-15 digits with an optional +', () => {
+  it('requires a phone with country code: 10-15 digits after the +', () => {
     expect(book({ phone: '+4179123456' }).success).toBe(true); // 10 digits
     expect(book({ phone: '+417912345' }).success).toBe(false); // 9 digits
+    expect(messages(book({ phone: '0791234567' }))).toContain('Phone must include the country code, e.g. +41 79 123 45 67');
   });
 
-  it.fails('B1: rejects a time that is not one of the clinic slots', () => {
-    expect(book({ appointment_time: '10:15:00' }).success).toBe(false);
+  it('B8: normalizes the phone, so one number typed three ways is stored the same', () => {
+    for (const typed of ['+41 79 123 45 67', '0041791234567', '+41 (0)79 123-45-67']) {
+      expect(book({ phone: typed }).data?.body.phone).toBe('+41791234567');
+    }
+  });
+
+  it('B1: rejects a time that is not one of the clinic slots', () => {
+    const slotMessage = 'Time must be a clinic slot: 10:00:00 to 17:30:00, every 30 minutes';
+    expect(messages(book({ appointment_time: '10:15:00' }))).toEqual([slotMessage]);
     expect(book({ appointment_time: '03:00:00' }).success).toBe(false);
+    expect(book({ appointment_time: '18:00:00' }).success).toBe(false);
+    expect(book({ appointment_time: '17:30:00' }).success).toBe(true);
   });
 
-  it.fails('B2: rejects an impossible date such as 31 February', () => {
-    expect(book({ appointment_date: '2026-02-31' }).success).toBe(false);
+  it('B2: rejects an impossible date such as 31 February', () => {
+    expect(messages(book({ appointment_date: '2026-02-31' }))).toEqual(['Date must be a real date in YYYY-MM-DD format']);
   });
 
-  it.fails('B3: limits match the DB columns (visit_reason 255, email 100)', () => {
-    expect(book({ visit_reason: 'x'.repeat(300) }).success).toBe(false);
-    expect(book({ email: `${'a'.repeat(95)}@example.com` }).success).toBe(false);
+  it('B3: limits match the DB columns (visit_reason 255, email 100)', () => {
+    expect(book({ visit_reason: 'x'.repeat(255) }).success).toBe(true);
+    expect(messages(book({ visit_reason: 'x'.repeat(256) }))).toContain('Visit reason must be at most 255 characters');
+    expect(messages(book({ email: `${'a'.repeat(89)}@example.com` }))).toContain('Email must be at most 100 characters');
+  });
+
+  it("email: '' and a missing email both mean no email; a real one is trimmed", () => {
+    expect(book({ email: '' }).data?.body.email).toBeUndefined();
+    expect(book().data?.body.email).toBeUndefined();
+    expect(book({ email: ' anna@example.com ' }).data?.body.email).toBe('anna@example.com');
+    expect(messages(book({ email: 'not-an-email' }))).toContain('Invalid email address');
+  });
+
+  it('B9: the birth-year limit follows the clinic clock, not the server start time', () => {
+    expect(messages(book({ birth_year: 2027 }))).toContain('Birth year cannot be after 2026');
+
+    setNow('2027-01-04T08:00:00Z'); // the same process, after New Year (a Monday)
+    expect(book({ birth_year: 2027, appointment_date: '2027-01-05' }).success).toBe(true);
   });
 });
 
@@ -77,5 +104,11 @@ describe('availableSlotsSchema', () => {
     expect(slots('2026-03-01').success).toBe(false);
     expect(slots('2026-04-03').success).toBe(false);
     expect(slots('03/03/2026').success).toBe(false);
+  });
+
+  it('B2: rejects an impossible date with a clear message', () => {
+    expect(slots('2026-03-32').error?.issues.map((issue) => issue.message)).toEqual([
+      'Date must be a real date in YYYY-MM-DD format',
+    ]);
   });
 });

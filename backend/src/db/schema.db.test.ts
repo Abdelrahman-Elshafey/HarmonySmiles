@@ -3,15 +3,23 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { closePool, query } from '../config/db.js';
 import { resetTables } from '../test/helpers.js';
 
-// The database's own rules (migration 0002), tested with raw SQL that skips the API entirely:
+// The database's own rules (migrations 0002 and 0003), tested with raw SQL that skips the API entirely:
 // exactly the situation they exist for.
 
 const insertPatient = (fields: Record<string, unknown> = {}) => {
-  const row = { phone: '+41791234567', first_name: 'Anna', last_name: 'Meier', birth_year: 1990, email: null, ...fields };
+  const row = {
+    mrn: 'HS-TEST-0001',
+    phone: '+41791234567',
+    first_name: 'Anna',
+    last_name: 'Meier',
+    birth_year: 1990,
+    email: null,
+    ...fields,
+  };
   return query<{ id: number }>(
     `INSERT INTO patients (medical_record_number, first_name, last_name, phone, birth_year, gender, email)
-     VALUES ('HS-TEST-0001', $1, $2, $3, $4, 'Female', $5) RETURNING id`,
-    [row.first_name, row.last_name, row.phone, row.birth_year, row.email],
+     VALUES ($6, $1, $2, $3, $4, 'Female', $5) RETURNING id`,
+    [row.first_name, row.last_name, row.phone, row.birth_year, row.email, row.mrn],
   );
 };
 
@@ -56,10 +64,19 @@ describe('schema constraints (database)', () => {
 
   it('patients: phone format, birth year range, no blank names, no empty email', async () => {
     expect(await errorCode(insertPatient({ phone: '12345' }))).toBe('23514');
+    expect(await errorCode(insertPatient({ phone: '41791234567' }))).toBe('23514'); // B8: the '+' is required
     expect(await errorCode(insertPatient({ birth_year: 1850 }))).toBe('23514');
     expect(await errorCode(insertPatient({ first_name: '   ' }))).toBe('23514');
     expect(await errorCode(insertPatient({ email: '' }))).toBe('23514');
     expect(await errorCode(insertPatient())).toBeUndefined();
+  });
+
+  it('Q1/B4: one phone can hold several patients, but not the same person twice', async () => {
+    const mrn = (n: number) => ({ mrn: `HS-TEST-000${n}` });
+    expect(await errorCode(insertPatient(mrn(1)))).toBeUndefined();
+    expect(await errorCode(insertPatient({ ...mrn(2), first_name: 'Lukas', birth_year: 2015 }))).toBeUndefined();
+    // The same person in other capitals: unique_patient_identity compares lower(name).
+    expect(await errorCode(insertPatient({ ...mrn(3), first_name: 'ANNA', last_name: 'meier' }))).toBe('23505');
   });
 
   it('B15: updated_at is set by the database on every update', async () => {

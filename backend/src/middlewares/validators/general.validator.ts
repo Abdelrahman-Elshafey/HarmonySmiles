@@ -1,46 +1,21 @@
 import { z } from 'zod';
-import { getClinicNow, getMaxBookableDate } from '../../utils/clinicTime.js';
+import { getClinicToday, getMaxBookableDate, parseISODate } from '../../utils/clinicTime.js';
+import { isoDate } from './common.js';
 
 export const availableSlotsSchema = z
   .object({
-    query: z
-      .object({
-        date: z
-          .string({ error: 'Date is required' })
-          .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'Date must be in YYYY-MM-DD format' }),
-      })
-      .strict(),
+    query: z.object({ date: isoDate('Date is required') }).strict(),
   })
-  .superRefine((data, ctx) => {
-    const [yearStr, monthStr, dayStr] = data.query.date.split('-');
-    const requestedDate = new Date(Number(yearStr), Number(monthStr) - 1, Number(dayStr));
+  .superRefine(({ query }, ctx) => {
+    const requestedDate = parseISODate(query.date);
+    if (!requestedDate) return; // already reported by isoDate()
 
-    if (isNaN(requestedDate.getTime())) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['query', 'date'],
-        message: 'Invalid date',
-      });
+    const issue = (message: string) => ctx.addIssue({ code: 'custom', path: ['query', 'date'], message });
 
-      return;
+    if (requestedDate < getClinicToday()) {
+      issue('Date must not be in the past');
     }
-
-    const now = getClinicNow();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-
-    if (requestedDate < today) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['query', 'date'],
-        message: 'Date must not be in the past',
-      });
-    }
-
     if (requestedDate > getMaxBookableDate()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['query', 'date'],
-        message: 'Date must be within 1 month from today',
-      });
+      issue('Date must be within 1 month from today');
     }
   });

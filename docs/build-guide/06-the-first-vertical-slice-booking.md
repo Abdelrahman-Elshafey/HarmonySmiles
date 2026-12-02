@@ -1,5 +1,7 @@
 # Part 06 — The First Vertical Slice: Booking an Appointment
 
+> **Since Part 17** the booking validator and service look different: real dates only, real slots only, limits that match the columns, normalized phones, a patient identified by phone + name + birth year, and a trimmed response. This part shows the first version, because seeing why it had to change is half the lesson.
+
 Everything up to this point has been foundation — a database, a connection layer, error handling, validation plumbing. None of it does anything a user could actually experience yet. This part changes that: you're going to build `POST /api/appointments` completely, top to bottom, and by the end you'll have a real, working feature. This is also where the layered folder structure from Part 01 stops being an abstract idea and starts paying for itself, because you'll feel the boundaries between each layer as you build them.
 
 The four layers you're about to write, in the order data actually flows through them on a real request:

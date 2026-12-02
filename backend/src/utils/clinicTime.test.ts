@@ -4,12 +4,34 @@ import {
   getDateRangeForPreset,
   getMaxBookableDate,
   hasAppointmentDateTimePassed,
+  parseISODate,
 } from './clinicTime.js';
 import { MONDAY_9AM_ZURICH, setNow } from '../test/helpers.js';
 
 // getClinicNow() returns a Date whose *local* fields are Zurich time, so compare local fields.
 const localISO = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+describe('parseISODate', () => {
+  it('returns local midnight for a real date', () => {
+    const date = parseISODate('2024-02-29'); // a leap day
+    expect(date && localISO(date)).toBe('2024-02-29');
+    expect(date?.getHours()).toBe(0);
+  });
+
+  it('B2: rejects impossible dates instead of rolling them over', () => {
+    expect(parseISODate('2026-02-31')).toBeNull();
+    expect(parseISODate('2025-02-29')).toBeNull(); // not a leap year
+    expect(parseISODate('2026-13-01')).toBeNull();
+    expect(parseISODate('2026-00-10')).toBeNull();
+  });
+
+  it('rejects anything that is not exactly YYYY-MM-DD', () => {
+    for (const value of ['2026-3-3', '03/03/2026', '2026-03-03T10:00', '', '2026-03-03 ']) {
+      expect(parseISODate(value)).toBeNull();
+    }
+  });
+});
 
 describe('clinicTime', () => {
   afterEach(() => vi.useRealTimers());

@@ -1,143 +1,88 @@
-import { z } from "zod";
-import { getClinicNow, getMaxBookableDate, isClinicClosedOn } from "../../utils/clinicTime.js";
+import { z } from 'zod';
+import {
+  getClinicNow,
+  getMaxBookableDate,
+  hasAppointmentDateTimePassed,
+  isClinicClosedOn,
+  parseISODate,
+} from '../../utils/clinicTime.js';
+import { CLINIC_SLOT_TIMES } from '../../utils/generateSlots.js';
+import { isoDate, phone } from './common.js';
 
-const currentYear = new Date().getFullYear();
-
+// Every max() below matches its column in the DB (patients/appointments), so a value that passes
+// here also fits there (audit B3). Change both together.
 export const createAppointmentSchema = z
   .object({
     body: z
       .object({
-        // ============================
-        // Patient Information
-        // ============================
-
+        // Patient
         first_name: z
-          .string({
-            error: "First name is required",
-          })
+          .string({ error: 'First name is required' })
           .trim()
-          .min(3, "First name must be at least 3 characters")
-          .max(50, "First name must be less than 50 characters"),
+          .min(3, 'First name must be at least 3 characters')
+          .max(50, 'First name must be at most 50 characters'),
 
         last_name: z
-          .string({
-            error: "Last name is required",
-          })
+          .string({ error: 'Last name is required' })
           .trim()
-          .min(3, "Last name must be at least 3 characters")
-          .max(50, "Last name must be less than 50 characters"),
+          .min(3, 'Last name must be at least 3 characters')
+          .max(50, 'Last name must be at most 50 characters'),
 
-        phone: z
-          .string({
-            error: "Phone number is required",
-          })
-          .trim()
-          .regex(/^\+?[0-9]{10,15}$/, {
-            message: "Invalid phone number",
-          }),
+        phone,
 
-        birth_year: z
-          .coerce
-          .number({
-            error: "Birth year is required",
-          })
-          .int("Birth year must be an integer")
-          .min(1900, "Birth year must be after 1900")
-          .max(currentYear, `Birth year cannot exceed ${currentYear}`),
-
-        gender: z.enum(["Male", "Female"], {
-          error: "Gender must be Male or Female",
-        }),
-
-        email: z
-          .union([
-            z.string().trim().email("Invalid email address"),
-            z.literal(""),
-          ])
-          .optional(),
-
-        // ============================
-        // Appointment Information
-        // ============================
-
-        appointment_date: z
-          .string({
-            error: "Appointment date is required",
-          })
-          .regex(/^\d{4}-\d{2}-\d{2}$/, {
-            message: "Date must be in YYYY-MM-DD format",
-          }),
-
-        appointment_time: z
-          .string({
-            error: "Appointment time is required",
-          })
-          .regex(
-            /^([01]\d|2[0-3]):([0-5]\d):([0-5]\d)$/,
-            {
-              message: "Time must be in HH:MM:SS format",
+        // The upper bound is checked per request: a limit computed once at startup goes stale on 1 January (B9).
+        birth_year: z.coerce
+          .number({ error: 'Birth year is required' })
+          .int('Birth year must be an integer')
+          .min(1900, 'Birth year must be 1900 or later')
+          .superRefine((year, ctx) => {
+            const currentYear = getClinicNow().getFullYear();
+            if (year > currentYear) {
+              ctx.addIssue({ code: 'custom', message: `Birth year cannot be after ${currentYear}` });
             }
-          ),
+          }),
 
-        visit_reason: z
+        gender: z.enum(['Male', 'Female'], { error: 'Gender must be Male or Female' }),
+
+        // '' means "no email" (the form sends it for an empty field): it becomes undefined, stored as NULL.
+        email: z
           .string()
           .trim()
-          .max(500, "Visit reason must not exceed 500 characters")
+          .max(100, 'Email must be at most 100 characters')
+          .pipe(z.union([z.literal(''), z.email('Invalid email address')]))
+          .transform((value) => value || undefined)
           .optional(),
 
-        notes: z
-          .string()
-          .trim()
-          .max(1000, "Notes must not exceed 1000 characters")
-          .optional(),
+        // Appointment
+        appointment_date: isoDate('Appointment date is required'),
+
+        // Only real slots: a 10:15 booking would overlap the 10:00 and 10:30 patients (B1).
+        appointment_time: z
+          .string({ error: 'Appointment time is required' })
+          .refine((time) => CLINIC_SLOT_TIMES.includes(time), {
+            message: 'Time must be a clinic slot: 10:00:00 to 17:30:00, every 30 minutes',
+          }),
+
+        visit_reason: z.string().trim().max(255, 'Visit reason must be at most 255 characters').optional(),
+
+        notes: z.string().trim().max(1000, 'Notes must be at most 1000 characters').optional(),
       })
       .strict(),
   })
-  .superRefine((data, ctx) => {
-    const appointment = new Date(
-      `${data.body.appointment_date}T${data.body.appointment_time}`
-    );
+  .superRefine(({ body }, ctx) => {
+    // The rules below need "today", so they can't live in a DB CHECK: the API is their only guard.
+    const day = parseISODate(body.appointment_date);
+    if (!day || !CLINIC_SLOT_TIMES.includes(body.appointment_time)) return; // already reported above
 
-    if (isNaN(appointment.getTime())) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["body", "appointment_date"],
-        message: "Invalid appointment date or time",
-      });
+    const issue = (message: string) => ctx.addIssue({ code: 'custom', path: ['body', 'appointment_date'], message });
 
-      return;
+    if (hasAppointmentDateTimePassed(body.appointment_date, body.appointment_time)) {
+      issue('Appointment must be in the future');
     }
-
-    const nowInClinicTimezone = getClinicNow();
-
-    if (appointment <= nowInClinicTimezone) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["body", "appointment_date"],
-        message: "Appointment must be in the future",
-      });
+    if (isClinicClosedOn(day)) {
+      issue('Clinic is closed on Saturdays and Sundays');
     }
-
-    const [yearStr, monthStr, dayStr] = data.body.appointment_date.split("-");
-    const appointmentDateOnly = new Date(
-      Number(yearStr),
-      Number(monthStr) - 1,
-      Number(dayStr)
-    );
-
-    if (isClinicClosedOn(appointmentDateOnly)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["body", "appointment_date"],
-        message: "Clinic is closed on Saturdays and Sundays",
-      });
-    }
-
-    if (appointmentDateOnly > getMaxBookableDate()) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["body", "appointment_date"],
-        message: "Appointments can only be booked up to 1 month in advance",
-      });
+    if (day > getMaxBookableDate()) {
+      issue('Appointments can only be booked up to 1 month in advance');
     }
   });
