@@ -1,0 +1,136 @@
+# Architecture — HarmonySmiles
+
+How the code works **today**. Planned changes live in [MASTER_PLAN.md](MASTER_PLAN.md), and known bugs in [CODE_AUDIT.md](CODE_AUDIT.md) (IDs like `B1` are linked where today's behavior is a known problem).
+Rule: when a stage changes the code, rewrite the matching section here. Regenerate the file map from `git ls-files`, not from memory.
+
+## 1. Overview
+
+```mermaid
+flowchart LR
+  P[Patient browser] -->|fetch| S[Render Static Site<br/>frontend/]
+  A[Admin browser] -->|fetch + Bearer JWT| S
+  S -.->|HTML/JS only| P
+  P -->|/api/available-slots<br/>/api/appointments| B[Render Web Service<br/>backend/ Express 5]
+  A -->|/api/admin/*| B
+  B -->|pg Pool, SSL| D[(Render Postgres<br/>free plan, expires)]
+```
+
+The frontend and backend are two separate Render services on two `*.onrender.com` origins, so the API needs CORS. Admin auth is a JWT in the `Authorization` header, and the frontend keeps it in `localStorage`.
+
+## 2. File map
+
+```
+backend/
+  package.json, tsconfig.json   # ESM ("type": "module"), module nodenext, strict
+  seed.ts                       # npm run seed: first admin (bcrypt), ON CONFLICT DO NOTHING; outside tsconfig include
+  src/
+    server.ts                   # loads dotenv, app.listen(PORT, '0.0.0.0')
+    app.ts                      # cors, express.json, GET /health, /api + /api/admin routers, errorMiddleware last
+    config/db.ts                # pg Pool, query(), getClient(), withTransaction(), closePool(), DATE parser override
+    routes/public.routes.ts     # POST /appointments, GET /available-slots
+    routes/admin.routes.ts      # POST /login, then authMiddleware, then every protected admin route
+    controllers/                # appointments (public), admin, auth: read validated input, call a service, send JSON
+    services/
+      appointment.service.ts    # booking transaction, slots, admin list/get/status changes/delete, NoShow sweep
+      patient.service.ts        # patient list + one patient (age derived from birth_year)
+      auth.service.ts           # login: bcrypt compare (dummy hash when the user doesn't exist), sign JWT
+    middlewares/
+      validate.middleware.ts    # validate(schema): parses {body, query, params}, replaces them with parsed output
+      error.middleware.ts       # ZodError→400, AppError→statusCode, bad JSON→400, else 500 (+console.error)
+      auth.middleware.ts        # Bearer token → req.admin, or 401
+      validators/               # zod schemas: appointment, general (slots), login, admin
+    utils/
+      clinicTime.ts             # Europe/Zurich "now", closed days, booking window, date-range presets
+      generateSlots.ts          # pure: free 30-min slots for a date, given the booked times
+      jwt.ts                    # signToken / verifyToken, HS256, 1 day
+      AppError.ts               # Error + statusCode
+    types/                      # hand-written interfaces per domain, express.d.ts adds req.admin
+    constants/appointment.constants.ts  # ALLOWED_APPOINTMENT_STATUSES
+database/schema.sql             # whole schema, applied by hand (no migrations yet, R3)
+frontend/
+  index.html, page/*.html, style/*.css   # marketing site (static, not wired)
+  page/bookappointment.{html,js}         # public booking form → API
+  page/countryCodes.js                   # COUNTRY_CODES for the phone prefix <select>
+  page/admin/                            # login, dashboard, patients, patient-profile (+ admin-api.js, admin-common.js)
+docs/                           # ARCHITECTURE (this), CODE_AUDIT, MASTER_PLAN, DEPLOYMENT, build-guide/ (learning guide)
+.agents/                        # rules/ (owner's standing rules), workflows/harmonysmiles.md (original assignment)
+```
+
+## 3. Request flow
+
+`route` → `validate(schema)` → `controller` → `service` → `db.ts` → Postgres. Any error goes through `next(error)` to `errorMiddleware`.
+
+- **Validation**: `validate(schema)` runs `safeParse({ body, query, params })` and, on success, **replaces** them with the parsed output, so coercions such as `z.coerce.number()` take effect. Express 5 makes `req.query` getter-only, so the middleware swaps it with `Object.defineProperty`; plain assignment throws. Every schema is `.strict()`, so unknown keys are rejected (the booking form therefore leaves out empty optional fields).
+- **Errors**: services throw `AppError(message, status)` for expected failures (404 not found, 409 slot taken or too early). `errorMiddleware` is the only place that sets error statuses. Response: `{ success: false, message, errors? }` (`errors` = per-field zod issues `{ path, message }`).
+- **Success responses**: `{ success: true, message?, data? }`. Login is the exception: it returns `{ success, message, token, admin }` at the top level.
+- **Auth**: `admin.routes.ts` registers `POST /login` first, then `adminRouter.use(authMiddleware)`. **Every route added below that line is protected by default.** The JWT payload is `{ adminId, username }`, HS256, valid for 1 day, and is not checked against the DB again (S5).
+- **Transactions**: `withTransaction(fn)` runs `BEGIN`, then `fn(client)`, then `COMMIT`, or `ROLLBACK` and rethrows, and always releases the client. Use it for any multi-statement write.
+
+## 4. API
+
+Base path `/api`. ✔ = needs `Authorization: Bearer <token>`.
+
+| Method | Path | Auth | Validator | Does |
+|---|---|---|---|---|
+| GET | `/health` (no `/api` prefix) | – | – | `{ status: 'ok' }` for Render's health check. Doesn't touch the DB (R4). |
+| GET | `/available-slots?date=YYYY-MM-DD` | – | `availableSlotsSchema` | Free 30-min slots (`'HH:MM:SS'[]`). The date must be today up to 1 month ahead. |
+| POST | `/appointments` | – | `createAppointmentSchema` | Book: upsert the patient by phone, then insert the appointment (transaction). 201, or 409 if the slot is taken. |
+| POST | `/admin/login` | – | `loginSchema` | `{ token, admin }`, or 401 with the same message for an unknown user and a wrong password. |
+| GET | `/admin/appointments?status=&search=&date_range=` | ✔ | `listAppointmentsSchema` | Appointments joined with patient name/phone/MRN, ordered by date and time. `date_range` ∈ today, tomorrow, week (Mon–Sun), month, upcoming, previous. |
+| GET | `/admin/appointments/:id` | ✔ | `appointmentIdParamSchema` | One appointment with its patient, or 404. |
+| PATCH | `/admin/appointments/:id/confirm` | ✔ | same | Status becomes Confirmed (409 if the slot is now taken by another appointment). |
+| PATCH | `/admin/appointments/:id/cancel` | ✔ | same | Status becomes Cancelled. |
+| PATCH | `/admin/appointments/:id/complete` | ✔ | same | Status becomes Completed. 409 before the appointment's date and time. |
+| PATCH | `/admin/appointments/:id/no-show` | ✔ | same | Status becomes NoShow. 409 before the appointment's date and time. |
+| DELETE | `/admin/appointments/:id` | ✔ | same | Hard delete. |
+| GET | `/admin/patients?search=` | ✔ | `listPatientsSchema` | Patients (`age` instead of `birth_year`), search over name, phone and MRN. |
+| GET | `/admin/patients/:id` | ✔ | `patientIdParamSchema` | `{ patient, upcomingAppointments, pastAppointments }`. |
+
+Today the status actions work from **any** status (B6); only the dashboard disables the invalid options.
+
+## 5. Database (`database/schema.sql`)
+
+| Table | Columns | Notes |
+|---|---|---|
+| `admins` | id, username (unique), password_hash (bcrypt), created_at, updated_at | Created only by `seed.ts`. |
+| `patients` | id, medical_record_number (unique), first_name, last_name, phone (**unique**), birth_year, gender (`Male`/`Female`), email?, created_at, updated_at | One patient per phone today (B4, changing in Stage 4). |
+| `appointments` | id, patient_id → patients (**ON DELETE RESTRICT**), appointment_date `DATE`, appointment_time `TIME`, visit_reason?, notes?, status (Pending, Confirmed, Completed, Cancelled, NoShow; default Pending), created_at, updated_at | `status` is nullable today (B15). |
+
+- **`unique_active_appointment`**: a partial unique index on `appointments (appointment_date, appointment_time) WHERE status IN ('Pending', 'Confirmed')`. This is the double-booking guard. A slot frees up again once its appointment is Cancelled, Completed or NoShow. Services catch it by constraint name and return 409.
+- **MRN** = `'HS-' || year || '-' || lpad(id, 4, '0')`, built in the same `INSERT` from the row's own `nextval`/`currval`, so it can't race or drift from the id.
+- **Indexes**: `idx_appointments_date`, `idx_appointments_patient`. `patients.phone` and `medical_record_number` are indexed through their `UNIQUE` constraints.
+- **DATE handling**: `db.ts` sets the pg type parser for OID 1082 to return the raw `'YYYY-MM-DD'` text. pg's default builds a JS `Date` at server-local midnight, which serialized a day early on a UTC+ machine. `TIME` already comes back as `'HH:MM:SS'`. Timestamps are `TIMESTAMPTZ` (real instants).
+- The date and time are stored as clinic-local wall-clock values without a zone, which is fine for a single clinic.
+
+## 6. Business rules
+
+| Rule | Where |
+|---|---|
+| Open 10:00–18:00, 30-min slots (last one 17:30) | `generateSlots.ts` (the booking endpoint doesn't check the time yet: B1) |
+| Closed Saturday and Sunday | `clinicTime.ts` `CLOSED_WEEKDAYS`, used by the slots and the booking validator |
+| Book only in the future, and at most "same day next month" (clamped to the month's last day: 31 Jan → 28/29 Feb) | `appointment.validator.ts`, `general.validator.ts`, `clinicTime.getMaxBookableDate()` |
+| Today's slots exclude times that have passed | `generateAvailableSlots` |
+| Slots count as taken only while their appointment is Pending or Confirmed | slot query + the partial index |
+| Returning patient = same phone. The existing record is reused, and new details are ignored | `createAppointmentService` (B4, changing in Stage 4 to phone + name + birth year) |
+| Pending or Confirmed appointments whose start time has passed become NoShow on the next **admin read** (lazy sweep, no cron) | `markPastAppointmentsAsNoShow` (B5, changing in Stage 5 to end of day, Confirmed only) |
+| Complete or NoShow only once the appointment's date and time have arrived | `hasAppointmentDateTimePassed` |
+| Age = clinic's current year − `birth_year`, computed per query and never stored | `patient.service.ts` |
+| Patient profile split: upcoming = date ≥ today (date only, B12) | `listAppointmentsByPatientIdService` |
+
+**Clinic time.** `getClinicNow()` returns a `Date` whose *local* fields equal the current Zurich wall-clock time (made with `toLocaleString` and parsed back). Compare it only with dates built from local fields (`new Date(y, m-1, d)`). The trick can misread during the *server's own* DST change; Render runs in UTC, so it isn't affected.
+
+## 7. Frontend ↔ API
+
+- `bookappointment.js` loads `GET /available-slots` whenever the date changes, then sends `POST /appointments` with only the fields the schema accepts. Phone = country-code `<select>` (`countryCodes.js`) + local number, joined client-side. Its client-side checks (names ≥ 3 chars, phone `+` and 10–15 digits, weekday, 1-month window) mirror the API and are UX only.
+- `page/admin/`: `login.js` stores the JWT in `localStorage`. `admin-api.js` adds the Bearer header and redirects to login on 401. `admin-common.js` holds the token guard, `escapeHtml()` and logout. The dashboard defaults to the **Upcoming** filter, and changing Status resets the Time filter to All. Row actions are a `<select>`, with options disabled by the current status.
+- `API_BASE_URL` is hard-coded twice (`admin-api.js`, `bookappointment.js`) to `https://harmonysmiles.onrender.com/api`. Renaming the Render service means changing both.
+- Every "Book an Appointment" nav link points to `bookappointment.html`. `contactus.html` is a non-functional form. `frontend/README.md`'s file list is stale; trust `git ls-files`.
+
+## 8. Conventions and gotchas
+- ESM + `nodenext`: relative imports end in `.js`. Run with `tsx` (dev) or `node dist` (prod), never `ts-node`.
+- `app.ts` builds the app and `server.ts` listens. Keep that split so tests can import `app` without opening a port.
+- `server.ts` binds to `'0.0.0.0'` explicitly. Without it, Render's port probe failed and the deploy timed out after ~15 min while the logs looked fine.
+- `jwt.ts` reads `JWT_SECRET` at import time and throws if it's missing. `server.ts` must load `dotenv/config` before importing `app`.
+- `seed.ts` is outside `src/`, so it's never compiled or deployed. `closePool()` exists only so it can exit.
+- Admin login credentials (the `admins` table, created by the seed) are **not** the DB credentials (`DB_USER`). "Invalid username or password" against a working DB means the seed hasn't run against *that* DB.
+- `auth.service` always runs `bcrypt.compare`, against a dummy hash for unknown users, so response timing doesn't reveal which usernames exist.

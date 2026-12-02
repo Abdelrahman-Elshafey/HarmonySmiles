@@ -1,0 +1,45 @@
+# Deployment — HarmonySmiles
+
+Today: three Render resources: **Postgres** (free plan), the backend as a **Web Service**, and the frontend as a **Static Site**. Everything here was learned getting the first deploy to work. Check this list before treating a deploy problem as new.
+
+## 1. The database problem (open decision Q6)
+
+A **free Render Postgres expires 30 days after it is created**. After a 14-day grace period Render **deletes it with all its data**, and free databases have no backups ([Render docs](https://render.com/docs/free)). This is fine for testing, and impossible once real patients book.
+
+| Option | Cost | For | Against |
+|---|---|---|---|
+| **A. Render paid Postgres** (Basic-256mb) | about $6/month + storage | No code change, same dashboard. Point-in-time recovery on paid plans (3 days on the Hobby workspace). | Monthly cost. 256 MB RAM. |
+| **B. Neon free Postgres** | $0 | Doesn't expire. 1 GB per project. Only `DB_*` env vars change (and `DB_SSL=true`). | Scales to zero after 5 min idle (first query is a bit slower). Free tier, so no guarantees for production. |
+| **C. The owner's existing VPS** (UrConnection's, Docker + Caddy + backups already set up) | $0 extra | Full control and the same skills as UrConnection. Backups already exist. | Shares one server with another project. More to run yourself. Needs a (sub)domain. |
+
+**Recommendation:** now, while there are only test bookings, move the DB to **Neon (B)** so nothing expires. Decide between **A** and **C** before the first real patient (Stage 8). Moving later is just `pg_dump` / `pg_restore` plus new env vars, because the app only knows the `DB_*` variables.
+
+## 2. Render settings that must be right
+- **Root Directory** set per service: `backend` (Web Service) and `frontend` (Static Site). There's no root `package.json`, so an empty Root Directory fails the build at once.
+- **Web Service**: Build Command `npm install && npm run build`, Start Command `npm start`. `dist/` is not in git; the build creates it on every deploy.
+- **Static Site**: empty Build Command, Publish Directory `.` (`index.html` sits directly in `frontend/`). No env vars: `API_BASE_URL` is hard-coded in `bookappointment.js` and `admin-api.js`.
+- **Health Check Path**: `/health`.
+
+## 3. Backend env vars (Render → Web Service → Environment)
+`.env` never reaches Render, so add each var by hand: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSL=true` (required for managed Postgres; local dev doesn't need it, so it's easy to forget) and `JWT_SECRET` (if it's missing, the service crash-loops at import).
+**Don't set `PORT`**: Render injects its own, and `server.ts` reads it.
+
+## 4. Failure modes already seen
+
+| Symptom | Cause / fix |
+|---|---|
+| Deploy hangs ~15 min, then "Timed Out", while the logs say "Server is running" | The server wasn't bound to `0.0.0.0`. `server.ts` now passes it explicitly; keep it. |
+| `Connection terminated due to connection timeout` from outside Render | The TLS handshake over a real network took longer than 2 s. `connectionTimeoutMillis` is 10000 in `db.ts`; don't lower it. |
+| Login says "Invalid username or password" but the DB works | The seed hasn't been run against *this* DB (admin login ≠ DB credentials). |
+| First request after a quiet period hangs 30–60 s | A free Web Service sleeps after ~15 min idle. This is a cold start, not a bug. |
+| Every frontend request fails after renaming the service | `API_BASE_URL` in both frontend JS files still points to the old name. |
+
+## 5. Seeding the production admin
+Render doesn't run `seed.ts`. Run it from your machine, pointed at the production DB's **External** hostname (the Internal one only resolves inside Render), with one-off variables for this PowerShell session only, so `.env` stays untouched (dotenv never overrides a variable that is already set):
+```powershell
+cd backend
+$env:DB_HOST="<external host>"; $env:DB_USER="..."; $env:DB_PASSWORD="..."; $env:DB_NAME="..."; $env:DB_PORT="5432"; $env:DB_SSL="true"
+$env:ADMIN_USERNAME="..."; $env:ADMIN_PASSWORD="..."
+npm run seed
+```
+Close the terminal afterwards so the secrets don't stay in that session.

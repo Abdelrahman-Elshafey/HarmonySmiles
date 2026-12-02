@@ -2,6 +2,8 @@
 description: Skill / Project Specification: Dental Clinic Reservation System
 ---
 
+> **Original assignment, kept as written.** The project has since grown past it (more statuses, Saturday also closed, patient profile, …). The current design is in `docs/ARCHITECTURE.md`; where the two disagree, `docs/` wins.
+
 Project Goal
 Build a complete Full Stack Dental Clinic Reservation System suitable for Real dental Clinic.
 Understand SQL deeply.

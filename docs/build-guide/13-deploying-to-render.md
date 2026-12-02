@@ -27,7 +27,7 @@ Create a **Web Service** on Render, pointed at your repository. Before anything 
 **Build Command:** `npm install && npm run build`
 **Start Command:** `npm start`
 
-These map directly to the scripts you wrote in Part 01: `npm run build` compiles `src/` into `dist/` fresh, on Render's own infrastructure, every deploy; `npm start` runs the compiled output (`node dist/server.js`) — production never uses `tsx` or runs TypeScript directly, only the built JavaScript. Even though `dist/` happens to be checked into git (Part 01's explanation for why), always let a real build step run on deploy rather than assuming the committed `dist/` is up to date with whatever you last pushed to `src/` — the committed copy exists as a safety net, not as the primary deploy mechanism.
+These map directly to the scripts you wrote in Part 01: `npm run build` compiles `src/` into `dist/` fresh, on Render's own infrastructure, every deploy; `npm start` runs the compiled output (`node dist/server.js`) — production never uses `tsx` or runs TypeScript directly, only the built JavaScript. `dist/` is gitignored (Part 01), so this build step is the *only* way `dist/` exists on Render. Never remove it from the Build Command.
 
 ### Environment variables: none of your `.env` reaches Render, ever
 
