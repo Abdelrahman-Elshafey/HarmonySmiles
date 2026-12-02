@@ -137,7 +137,7 @@ Add these to `package.json`:
 ```
 
 - **`npm run dev`** — what you'll use constantly while building. `tsx watch` re-runs the server automatically every time you save a file, running the TypeScript directly (no separate build step needed during development).
-- **`npm run build`** — compiles `src/**/*.ts` into `dist/**/*.js`, per `tsconfig.json`. This is the production build step.
+- **`npm run build`** — compiles `src/**/*.ts` into `dist/**/*.js`. This is the production build step. (Since Part 14 it runs `tsc -p tsconfig.build.json`, which leaves test files out of `dist/`. `tsconfig.json` then only type-checks, via `npm run typecheck`.)
 - **`npm start`** — runs the *compiled* output, not the TypeScript source. This is what actually runs in production (see Part 13) — production doesn't use `tsx` at all, it runs plain compiled JavaScript with plain `node`.
 
 Note there's deliberately no `npm test` or `npm run lint` — this project has no test framework or lint config. That's an honest gap worth knowing about rather than a script you should invent and leave broken.

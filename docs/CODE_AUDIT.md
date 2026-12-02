@@ -1,6 +1,6 @@
 # Code Audit — HarmonySmiles (backend + database)
 
-> First pass: 2026-12-02, commit `6b120bb` (branch `dev`). Stage 0 notes: R7 and T3 fixed on `stage-00-docs`. Scope: `backend/` and `database/` only. The frontend gets its own pass later.
+> First pass: 2026-12-02, commit `6b120bb` (branch `dev`). Stage 0 notes: R7 and T3 fixed on `stage-00-docs`. Stage 1: S2, D7, T1, T2, T4 fixed on `stage-01-tooling`. Open bugs B1–B4, B6 and B14 now have `it.fails` tests that describe the correct behavior. Scope: `backend/` and `database/` only. The frontend gets its own pass later.
 > Each item has an ID so plans and commits can reference it ("fixes B2"). [MASTER_PLAN.md](MASTER_PLAN.md) assigns every item to a stage.
 > Status: `[ ]` open · `[~]` partly done (see note) · `[x]` done · `[—]` won't fix (owner decision). Update this file when you fix something.
 > Severity: **H** = user-visible bug or security/data risk · **M** = wrong behavior in edge cases or a rule violation · **L** = cleanliness.
@@ -33,7 +33,7 @@
 | ID | Sev | Status | Where | Problem | Suggested fix |
 |---|---|---|---|---|---|
 | S1 | H | [ ] | `app.ts`, all routes | No rate limiting anywhere. `/admin/login` can be brute-forced. Worse for the business: `POST /appointments` can be scripted to **fill every slot for the next month** (about 16 slots × 22 weekdays ≈ 350 requests), each with a fake patient. | Per-IP limits (login: strict; booking: moderate) with `app.set('trust proxy', 1)` on Render, plus a cap of **2** active future bookings per phone (Q3). |
-| S2 | H | [ ] | `backend/package-lock.json` | **Verified** with `npm audit --omit=dev`: `proxy-addr` (critical: IP spoofing through trusted subnets, which becomes relevant as soon as S1 turns on `trust proxy`), `body-parser` (high, DoS), `zod` < 4.6.6 (high, memory exhaustion), `qs` (moderate). | `npm audit fix`, then run `npm audit` in CI (T2). |
+| S2 | H | [x] | `backend/package-lock.json` | **Verified** with `npm audit --omit=dev`: `proxy-addr` (critical: IP spoofing through trusted subnets, which becomes relevant as soon as S1 turns on `trust proxy`), `body-parser` (high, DoS), `zod` < 4.6.6 (high, memory exhaustion), `qs` (moderate). | `npm audit fix`, then run `npm audit` in CI (T2). |
 | S3 | M | [ ] | `app.ts` `cors()` | Every origin is allowed. | Allow only the Static Site origin(s), read from env (`CORS_ORIGIN`). |
 | S4 | M | [ ] | `db.ts` `ssl: { rejectUnauthorized: false }` | The connection is encrypted but the server isn't verified, so it's open to man-in-the-middle. This matters for external connections (e.g. seeding from home). | Verify against Render's CA certificate (or `sslmode=verify-full`). |
 | S5 | M | [ ] | `jwt.ts`, `auth.middleware.ts` | The admin JWT lasts 24 h and can't be revoked: logout only deletes it in the browser. The frontend keeps it in `localStorage`, so any XSS steals a valid day-long token. A deleted admin's token keeps working. | **Decided (Q4):** keep the JWT; 8 h life, and check that the admin still exists on each request. Stage 7. |
@@ -65,13 +65,13 @@
 | D4 | L | [ ] | all controllers | `try { … } catch (e) { next(e) }` in every handler is unnecessary because Express 5 forwards rejected promises itself. `req.params as unknown as { id: number }` appears 7 times. | Drop the try/catch, and let `validate()` give handlers typed, parsed input. |
 | D5 | L | [ ] | `appointment.service.ts` (277 lines) | One file mixes public booking, slots, admin CRUD and the NoShow sweep. | Optional: a module layout (`modules/appointments`, `modules/patients`, `modules/auth`) as in UrConnection. |
 | D6 | L | [ ] | validators | zod 4 deprecations: `z.ZodIssueCode.custom` and `z.string().email()`. | `code: 'custom'`, `z.email()`. |
-| D7 | L | [ ] | `package.json`, `tsconfig.json` | `@types/express` and `@types/node` are in `dependencies`. The tsconfig has `jsx: react-jsx` and commented-out template text. The package name is `back-end`. | Tidy up during Stage 1. |
+| D7 | L | [x] | `package.json`, `tsconfig.json` | `@types/express` and `@types/node` are in `dependencies`. The tsconfig has `jsx: react-jsx` and commented-out template text. The package name is `back-end`. | Tidy up during Stage 1. |
 
 ## T — Tooling, tests & docs
 
 | ID | Sev | Status | Where | Problem | Suggested fix |
 |---|---|---|---|---|---|
-| T1 | M | [ ] | repo | No tests at all. B1, B2, B3 and B6 are exactly what a few Supertest requests would have caught. | Vitest + Supertest; DB tests against a separate `harmonysmiles_test` database. |
-| T2 | M | [ ] | repo | No lint, no `typecheck` script, no CI. | ESLint (flat config), and a GitHub Actions workflow that runs `npm ci`, `npm audit`, lint, typecheck, test and build on every push and PR. |
+| T1 | M | [x] | repo | No tests at all. B1, B2, B3 and B6 are exactly what a few Supertest requests would have caught. | Vitest + Supertest; DB tests against a separate `harmonysmiles_test` database. |
+| T2 | M | [x] | repo | No lint, no `typecheck` script, no CI. | ESLint (flat config), and a GitHub Actions workflow that runs `npm ci`, `npm audit`, lint, typecheck, test and build on every push and PR. |
 | T3 | M | [x] | `CLAUDE.md`, `ARCHITECTURE.md`, `.agents/workflows/`, `docs/build-guide/` | About 250 KB of docs that overlap. `CLAUDE.md` (29 KB) mixes rules with the history of past fixes and is loaded into every session. `ARCHITECTURE.md` (30 KB) describes each file in prose that drifts with every change. | Use UrConnection's layout: a short `CLAUDE.md` that points to `docs/ARCHITECTURE.md`, `docs/CODE_AUDIT.md` and `docs/MASTER_PLAN.md`. Keep `docs/build-guide/` as the learning record. |
-| T4 | L | [ ] | local setup | No reproducible local DB: it needs a hand-installed Postgres with the schema applied by hand, and there's no test DB. | `docker-compose.yml` with Postgres on 5433 (5432 is taken by the native install, same as UrConnection), plus `db:up` / `db:migrate` scripts. |
+| T4 | L | [x] | local setup | No reproducible local DB: it needs a hand-installed Postgres with the schema applied by hand, and there's no test DB. | `backend/docker-compose.yml` with Postgres on **5434** (5432 = the native install, 5433 = UrConnection's Docker DB), plus `db:up` / `db:down` / `db:logs`. Migrations come in Stage 3. |

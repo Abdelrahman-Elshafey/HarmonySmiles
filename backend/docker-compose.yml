@@ -1,0 +1,34 @@
+# Local development database. Start: `npm run db:up` · stop: `npm run db:down` · logs: `npm run db:logs`
+# Production hosting comes in Stage 0b (docs/MASTER_PLAN.md).
+
+name: harmonysmiles
+
+services:
+  postgres:
+    # Pin the major version: a database must never jump majors by surprise.
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      # Development-only credentials (they match .env.example). Never use them in production.
+      POSTGRES_USER: harmonysmiles
+      POSTGRES_PASSWORD: harmonysmiles_dev
+      POSTGRES_DB: harmonysmiles
+    ports:
+      # 127.0.0.1 = reachable only from this computer, not from your Wi-Fi network.
+      # Host port 5434: 5432 is the native Windows Postgres, 5433 is UrConnection's Docker one.
+      - "127.0.0.1:5434:5432"
+    volumes:
+      # Named volume: the data survives `docker compose down` and container re-creation.
+      - pgdata:/var/lib/postgresql
+      # Scripts in this folder run once, when the volume is still empty: the schema is applied
+      # automatically on the first `db:up`. (Real migrations replace this in Stage 3.)
+      - ../database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      # "healthy" only once Postgres really accepts connections; `db:up` (--wait) waits for it.
+      test: ["CMD-SHELL", "pg_isready -U harmonysmiles -d harmonysmiles"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
