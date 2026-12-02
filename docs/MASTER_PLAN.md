@@ -1,0 +1,111 @@
+# Master Plan — HarmonySmiles backend + database
+
+**Goal:** bring the backend and database to the standard of the UrConnection project, which means tests, CI, migrations, validated config and one branch per stage, and fix everything in [CODE_AUDIT.md](CODE_AUDIT.md) along the way.
+**Scope:** `backend/` and `database/`. The frontend stays as it is until a later pass, so every stage below keeps the current API responses (`{ success, message, data }`) and routes working for the existing pages.
+**How to use this file:** do the stages **in order**, with **one branch and one PR per stage** (`stage-01-tooling`, …). Each stage ends in something you can run and see working. When a stage is done, tick it in the [progress table](#progress) and note anything surprising.
+
+**Status (2026-12-02):** the owner has answered Q1–Q7. **This is a portfolio project for now.** A real-clinic **v2** is planned in a few months and will revisit hosting location, the domain and data protection. Hosting moves to the owner's VPS at `harmonysmiles.aelshafey.com` (Q6). The Render free DB has **already expired**, so the live demo is down until Stage 0b.
+
+---
+
+## 1. Owner decisions
+
+| # | Question | Decision (2026-12-02) |
+|---|---|---|
+| Q1 | A booking with a phone number that already exists but a different name (B4)? | **Same phone + same first name, last name and birth year = the same patient; otherwise a new patient.** Drop `UNIQUE(phone)` (families may share a phone) and add a unique index on the identity columns. Stage 4. |
+| Q2 | When does an appointment become NoShow automatically (B5)? | **At the end of the appointment's day, and only `Confirmed` appointments.** A `Pending` one that was never confirmed becomes `Cancelled` at the same point. Stage 5. |
+| Q3 | Max active (future, Pending or Confirmed) bookings per phone (S1)? | **2.** Stage 6. |
+| Q4 | Admin login (S5)? | **Keep the JWT**, hardened: shorter life (8 h) and a check on each request that the admin still exists. Stage 7. |
+| Q5 | Real patients in production? | **None.** Portfolio project for now; the real clinic comes as v2 later. The Render free DB has already expired (only test data was lost). |
+| Q6 | Where should the DB (and the API) run? | **The owner's existing OVH VPS** (UrConnection's: Docker, Caddy, backups), domain **`harmonysmiles.aelshafey.com`**. About $0 extra, and the data is tiny (≈1.5 MB/year). The VPS is probably not in Europe; that's accepted for the portfolio phase and gets revisited for v2. See [DEPLOYMENT.md §1](DEPLOYMENT.md#1-the-database-problem-decided-q6). Stage 0b. |
+| Q7 | Git flow? | `origin` = **`Abdelrahman-Elshafey/HarmonySmiles`** (the owner's account, renamed from BoudiHamed). Branch from `origin/dev`; every PR goes **only into `dev` of the owner's repo**. Push only the stage branch, and ask first. Leave `main` and the collaborator's repo (`upstream`, GiovannaMagistrati) alone until the end of the plan. |
+
+## 2. Decisions taken (from UrConnection, adapted)
+
+| Topic | Choice | Why |
+|---|---|---|
+| Workflow | One stage = one branch from `origin/dev`, one PR into `dev`. `main` = production. | Small, reviewable steps, and production only changes on a release. |
+| Docs | Short `CLAUDE.md` pointing to `docs/ARCHITECTURE.md`, `docs/CODE_AUDIT.md` and `docs/MASTER_PLAN.md`. Each stage updates all of them. | One place per kind of information, and docs that describe the code as it is now. |
+| Tests | **Vitest + Supertest**. DB tests run against a separate `harmonysmiles_test` database. | Same tools as UrConnection, and fast. |
+| Lint / CI | ESLint flat config. GitHub Actions runs `npm ci`, `npm audit`, lint, typecheck, test and build. | A check that runs on every push, not only when someone remembers. |
+| Config | `src/config.ts` validates `process.env` with zod at startup. | Misconfiguration crashes on deploy with a clear message instead of a 500 later. |
+| Migrations | Numbered raw-SQL files in `backend/src/db/migrations/`, a small migrator and a `schema_migrations` table. Never edit a migration that has already run. | The production DB can be upgraded safely and repeatably. |
+| DB access | **`pg` with hand-written SQL, no ORM or query builder.** Unlike UrConnection, which uses Kysely. | The original spec requires it, and learning SQL deeply is a project goal. |
+| Logging | `pino` + `pino-http`. | Same as UrConnection: JSON logs with request ids. |
+| Response shape | Keep `{ success, message, data }`. | The frontend depends on it. UrConnection's `{ error: { code, message } }` can come with the frontend pass. |
+| Not adopted | Monorepo with a shared zod package. | The frontend is plain JS without a build step, so it couldn't import the package. |
+
+## 3. Stages
+
+### Stage 0: Docs and conventions (`stage-00-docs`). Fixes T3, R7
+- This audit and this plan.
+- Rewrite `CLAUDE.md` short: commands, layout, rules, and links to `docs/`. Move the history of past fixes out of it.
+- Write `docs/ARCHITECTURE.md` (file map, request flow, API, DB schema, business rules) and `docs/DEPLOYMENT.md` (Render setup, gotchas, seeding, the DB-hosting problem). Delete the root `ARCHITECTURE.md`. Standing rules go in `.agents/rules/general-rules.md`; the original spec stays as written, with a note that `docs/` wins.
+- `git rm -r --cached backend/dist`, and add `dist` to `backend/.gitignore`. Render builds it on deploy. Build-guide Parts 01 and 13 updated to match.
+
+### Stage 0b: Move to the VPS (`stage-00b-vps`). Decided in Q6
+- A Dockerfile for the API, a compose file for the API + Postgres (+ the static frontend) on the VPS, a Caddy site block, and backups added to the VPS's existing backup job. There are no real patients, so no data needs to move.
+- One domain for site and API (`/api/*` → API), so CORS goes away. Update `API_BASE_URL` in the two frontend files.
+- Domain: `harmonysmiles.aelshafey.com` (Cloudflare DNS, like UrConnection). The Render DB has already expired, so the Render setup is retired by this stage.
+- Comes after Stage 1, so it ships with tests and CI.
+
+### Stage 1: Safety net (`stage-01-tooling`). Fixes T1, T2, T4, S2, D7
+- `npm audit fix`. ESLint, a `typecheck` script, Vitest + Supertest.
+- `docker-compose.yml` with Postgres on 5433, plus `db:up` and a test DB.
+- First tests: one per public and admin route, including tests that **fail today** for B1, B2 and B3. They pass once Stage 4 is done.
+- `.github/workflows/ci.yml`.
+
+### Stage 2: Config and reliability (`stage-02-config`). Fixes R1, R2, R4, R5, R6, B14, S9
+- `config.ts` (zod) as the only place that reads `process.env`, with one `dotenv` load.
+- Pool errors are logged instead of exiting. Graceful shutdown on `SIGTERM`. `/health/db`.
+- pino logging. A JSON 404 handler, and body-parser errors keep their status.
+
+### Stage 3: Migrations (`stage-03-migrations`). Fixes R3, B15, B16, and B1 in the DB
+- Migrator plus `npm run db:migrate`. `0001_initial` = today's `schema.sql`, recorded as already applied on production without being re-run.
+- `0002_constraints`: `NOT NULL` on status and timestamps, `CHECK` constraints (appointment time on the 30-min grid inside opening hours, birth-year range, phone format), and an `updated_at` trigger. Check production data first, because a `CHECK` fails if existing rows break it.
+
+### Stage 4: Booking correctness (`stage-04-booking`). Fixes B1, B2, B3, B4 (Q1), B8, B9, B11, B13, S7, D1, D6
+- One date helper, and time must be a real slot. Zod limits match the columns. Phone normalization. Patient identity per Q1.
+- Clearer 409 message, and a trimmed booking response.
+
+### Stage 5: Admin workflow rules (`stage-05-admin-rules`). Fixes B5 (Q2), B6, B7, B10, B12
+- An allowed-transitions table enforced inside the SQL `UPDATE`. NoShow timing per Q2.
+- Patient profile split by date and time. Patients ordered by id.
+
+### Stage 6: Abuse protection (`stage-06-limits`). Fixes S1 (Q3), S3, S8
+- Rate limits (login strict, booking moderate) with `trust proxy`. Per-phone cap on active bookings.
+- CORS allowlist from env, and `helmet`.
+
+### Stage 7: Admin auth (`stage-07-auth`). Fixes S5 (Q4)
+
+### Stage 8: Production data (`stage-08-data`). Fixes S4, S6 (Q5)
+- Paid DB with backups, verified TLS, patient delete/export endpoint, admin audit log (`admin_id`, action, time).
+
+### Stage 9 (optional): Code shape. Fixes D2, D3, D4, D5, S10
+- Derived types, typed `validate()`, no try/catch boilerplate, module layout.
+
+## 4. Ground rules for every stage
+1. `git fetch origin`, then branch `stage-XX-name` from `origin/dev`. Keep the PR small. Merge only when lint, typecheck, test and build pass (from Stage 1 on).
+2. **No secrets in git.** Commit `backend/.env.example` and never `.env`.
+3. Commits are authored as **A.Elshafey**, with no AI attribution lines (same as UrConnection).
+4. **Docs checklist, every stage, before its commit:**
+   - [ ] **MASTER_PLAN.md**: tick the stage and add a short note on what changed from the plan
+   - [ ] **CODE_AUDIT.md**: mark the fixed items `[x]` / `[~]`
+   - [ ] **ARCHITECTURE.md**: file map (from `git ls-files`), flow, schema
+   - [ ] **CLAUDE.md**: commands or conventions, if they changed
+
+## Progress
+
+| Stage | Status | Notes |
+|---|---|---|
+| 0 Docs and conventions | done (2026-12-02), not pushed yet | Audit, plan, CLAUDE.md, docs/ARCHITECTURE.md, docs/DEPLOYMENT.md, `.agents/rules/`; `dist/` untracked. Dropped Kysely from the plan (the spec says no ORM). |
+| 0b Move to the VPS | – | decided 2026-12-02 |
+| 1 Safety net | – | |
+| 2 Config and reliability | – | |
+| 3 Migrations | – | |
+| 4 Booking correctness | – | |
+| 5 Admin workflow rules | – | |
+| 6 Abuse protection | – | |
+| 7 Admin auth | – | |
+| 8 Production data | – | mostly v2 (real clinic): EU hosting, backups policy, patient delete/export, audit log |
+| 9 Code shape (optional) | – | |

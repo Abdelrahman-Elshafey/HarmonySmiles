@@ -195,9 +195,10 @@ Create `backend/.gitignore`:
 ```
 node_modules
 .env
+dist
 ```
 
-Why `dist/` is *not* in this `.gitignore` (a choice you might expect to be reversed): this project checks its compiled output into git. That's unusual for a typical open-source project, but it means a deploy that only runs `npm start` (no build step) still has something to run, as a safety net. Part 13 revisits this — the recommended deploy setup still runs a real build step on every deploy rather than relying on the committed `dist/` being current, but having it committed means the repo is never in a state where it literally cannot run.
+Why `dist/` is ignored: it is *build output*, recreated from `src/` by `npm run build`. If you commit it, it silently goes stale. This project learned that the hard way: it used to commit `dist/`, and the committed copy still contained a compiled file whose source had been deleted (audit item R7). The deploy (Part 13) runs a fresh build every time, so a committed copy is never needed. Commit sources, never build output.
 
 ## What you should have now
 
