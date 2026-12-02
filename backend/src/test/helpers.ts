@@ -40,5 +40,6 @@ export const createTestAdmin = async (): Promise<void> => {
 
 /** DB tests: empty every table and restart the ids at 1 (so MRNs and ids are predictable). */
 export const resetTables = async (): Promise<void> => {
-  await query('TRUNCATE appointments, patients, admins RESTART IDENTITY CASCADE');
+  // TRUNCATE doesn't fire the audit log's row triggers (append-only), so tests can still empty it.
+  await query('TRUNCATE appointments, patients, admins, admin_audit_log RESTART IDENTITY CASCADE');
 };

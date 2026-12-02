@@ -40,3 +40,17 @@ export const patientIdParamSchema = z.object({
     })
     .strict(),
 });
+
+const optionalId = (name: string) =>
+  z.coerce.number().int(`${name} must be an integer`).positive(`${name} must be positive`).optional();
+
+export const listAuditLogSchema = z.object({
+  query: z
+    .object({
+      patient_id: optionalId('patient_id'),
+      appointment_id: optionalId('appointment_id'),
+      // Newest first; a cap so one request can't pull the whole history at once.
+      limit: z.coerce.number().int().min(1).max(500, 'limit must be at most 500').default(100),
+    })
+    .strict(),
+});

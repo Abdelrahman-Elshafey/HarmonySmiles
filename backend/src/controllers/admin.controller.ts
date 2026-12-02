@@ -6,9 +6,18 @@ import {
   deleteAppointmentService,
   listAppointmentsByPatientIdService,
 } from '../services/appointment.service.js';
-import { listPatientsService, getPatientByIdService } from '../services/patient.service.js';
+import { listPatientsService, getPatientByIdService, exportPatientService } from '../services/patient.service.js';
+import { listAuditLogService } from '../services/audit.service.js';
+import type { AdminActor } from '../types/audit.types.js';
 import { AppointmentStatus } from '../types/appointment.types.js';
 import { DateRangePreset } from '../utils/clinicTime.js';
+
+// Who is acting, for the audit log. authMiddleware always sets req.admin on these routes, so a
+// missing one is a server bug (500), not the client's fault.
+const actorOf = (req: Request): AdminActor => {
+  if (!req.admin) throw new Error('req.admin missing on a protected route');
+  return req.admin;
+};
 
 /** List all appointments, ordered by date/time, optionally filtered (admin-facing) */
 export const listAppointments = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -101,7 +110,7 @@ export const confirmAppointment = async (req: Request, res: Response, next: Next
   try {
     const { id } = req.params as unknown as { id: number };
 
-    const appointment = await changeAppointmentStatus(id, 'confirm');
+    const appointment = await changeAppointmentStatus(id, 'confirm', actorOf(req));
 
     res.status(200).json({
       success: true,
@@ -119,7 +128,7 @@ export const cancelAppointment = async (req: Request, res: Response, next: NextF
   try {
     const { id } = req.params as unknown as { id: number };
 
-    const appointment = await changeAppointmentStatus(id, 'cancel');
+    const appointment = await changeAppointmentStatus(id, 'cancel', actorOf(req));
 
     res.status(200).json({
       success: true,
@@ -137,7 +146,7 @@ export const completeAppointment = async (req: Request, res: Response, next: Nex
   try {
     const { id } = req.params as unknown as { id: number };
 
-    const appointment = await changeAppointmentStatus(id, 'complete');
+    const appointment = await changeAppointmentStatus(id, 'complete', actorOf(req));
 
     res.status(200).json({
       success: true,
@@ -155,7 +164,7 @@ export const noShowAppointment = async (req: Request, res: Response, next: NextF
   try {
     const { id } = req.params as unknown as { id: number };
 
-    const appointment = await changeAppointmentStatus(id, 'no-show');
+    const appointment = await changeAppointmentStatus(id, 'no-show', actorOf(req));
 
     res.status(200).json({
       success: true,
@@ -173,11 +182,54 @@ export const deleteAppointment = async (req: Request, res: Response, next: NextF
   try {
     const { id } = req.params as unknown as { id: number };
 
-    await deleteAppointmentService(id);
+    await deleteAppointmentService(id, actorOf(req));
 
     res.status(200).json({
       success: true,
       message: 'Appointment deleted',
+    });
+
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** Everything stored about one patient, as JSON for a data-access request (logged as patient.export) */
+export const exportPatientData = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    const { id } = req.params as unknown as { id: number };
+
+    const data = await exportPatientService(id, actorOf(req));
+
+    res.status(200).json({
+      success: true,
+      data,
+    });
+
+  } catch (error) {
+    next(error);
+  }
+};
+
+/** The admin audit log, newest first, optionally for one patient or appointment */
+export const listAuditLog = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  try {
+    // Query already validated (and coerced, with the default limit) by middleware
+    const { patient_id, appointment_id, limit } = req.query as unknown as {
+      patient_id?: number;
+      appointment_id?: number;
+      limit: number;
+    };
+
+    const entries = await listAuditLogService({
+      ...(patient_id !== undefined && { patientId: patient_id }),
+      ...(appointment_id !== undefined && { appointmentId: appointment_id }),
+      limit,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: entries,
     });
 
   } catch (error) {
