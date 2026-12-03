@@ -3,7 +3,7 @@
 Booking site and admin dashboard for a dental clinic in **Switzerland** (`Europe/Zurich`; closed Saturday and Sunday; every comment and user-facing string is in English).
 Patients book without an account. Admins log in to confirm, cancel or complete appointments and to see patients.
 Three independent parts with no root `package.json`: `backend/` (Express 5 + TypeScript + PostgreSQL), `frontend/` (static HTML/CSS/Bootstrap 5, no build step), and the database schema as numbered migrations in `backend/src/db/migrations/`.
-**Production** (Stage 0b): one Docker stack (`compose.prod.yml` at the root) on the owner's VPS at `harmonysmiles.aelshafey.com`, no published ports, behind the server's edge (repo `aelshafey-server`, which also lists every project on the server and the names/ports each has taken in `docs/PROJECTS.md`). Its gateway (`docker/gateway/Caddyfile`) sends `/api/*` to the API and serves `frontend/`, one origin. Deployed by hand on the server with `sh scripts/deploy.sh <commit>`; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Node 24 (`backend/.nvmrc`, `engines`).
+**Production** (Stage 0b, live since 2026-12-03, deployed from `dev` until the end of the plan): one Docker stack (`compose.prod.yml` at the root) on the owner's VPS at `harmonysmiles.aelshafey.com`, no published ports, behind the server's edge (repo `aelshafey-server`, which also lists every project on the server and the names/ports each has taken in `docs/PROJECTS.md`). Its gateway (`docker/gateway/Caddyfile`) sends `/api/*` to the API and serves `frontend/`, one origin. Deployed by hand on the server with `sh scripts/deploy.sh <commit>`; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). Node 24 (`backend/.nvmrc`, `engines`).
 
 ## Commands
 Run everything from `backend/`:
@@ -63,7 +63,7 @@ The owner's goal is also **learning**: explain the *why* of each new concept whi
 - A deploy touches only this project's stack: no `docker system/image/network prune` or anything of another project (the server is shared).
 
 ## Working conventions
-- Base every new branch on **`origin/dev`** (`git fetch origin` first), named `stage-XX-name`, with its PR into `dev`. `main` is production. **Ask the owner before every push, and push only the stage branch itself, never `dev` or `main`.** The owner opens the PR and merges it into `dev`. `gh` isn't installed: after a push, give a prefilled compare link `https://github.com/Abdelrahman-Elshafey/HarmonySmiles/compare/dev...<branch>?expand=1`.
+- Base every new branch on **`origin/dev`** (`git fetch origin` first), named `stage-XX-name`, with its PR into `dev`. The server deploys from `dev` for now; `main` becomes production at the end of the plan. **Ask the owner before every push, and push only the stage branch itself, never `dev` or `main`.** The owner opens the PR and merges it into `dev`. `gh` isn't installed: after a push, give a prefilled compare link `https://github.com/Abdelrahman-Elshafey/HarmonySmiles/compare/dev...<branch>?expand=1`.
 - `origin` = `Abdelrahman-Elshafey/HarmonySmiles` (the owner's, formerly `BoudiHamed`). `upstream` = `GiovannaMagistrati/HarmonySmiles` (a collaborator's repo, where the marketing-page `feat/*` branches live); never push there or open PRs against it; it and `main` stay untouched until the end of the plan.
 - Commits are authored as **A.Elshafey** only. Never mention Claude or AI in commits or PRs: no `Co-Authored-By`, no "Generated with" line.
 - Code style: single quotes in backend TS, `async`/`await`, short one-line English comments that explain *why*.

@@ -99,6 +99,10 @@ CI now also starts the whole production stack on every push (job `stack`) and as
 
 ## What's left
 
-On the server, once: the DNS record, the edge's site file and network, the R2 bucket, the first deploy, the first admin, the real-IP check (S13) and a monitor. Then: deploying from GitHub Actions instead of by hand (as UrConnection does), an `HttpOnly` cookie instead of `localStorage` (S21, v2), and the frontend pass that lets the CSP drop its two compromises.
+The server steps were done on 2026-12-03, and two of them taught something:
+- **Order matters for certificates.** The edge's site file was loaded before the DNS record existed, so Let's Encrypt answered "no such domain", and the retry hung. A forced reload started a fresh attempt. DNS first, then the site.
+- **A silent setting.** `COMPOSE_PROFILES=offsite` was left commented out. Nothing failed: the stack ran fine without the service that copies backups away. A check that something *is* there (`grep -c … = 1`) catches what an error message never will. For the same reason, `deploy.sh` now copies its pre-deploy dump to R2 at once instead of leaving it for the next 6-hourly run.
+
+Then: deploying from GitHub Actions instead of by hand (as UrConnection does), an `HttpOnly` cookie instead of `localStorage` (S21, v2), and the frontend pass that lets the CSP drop its two compromises.
 
 Result: 89 fast tests and 82 DB tests, lint and typecheck clean, and a CI job that builds and starts the production stack.

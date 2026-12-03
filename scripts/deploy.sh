@@ -49,6 +49,11 @@ docker network inspect edge-harmonysmiles >/dev/null 2>&1 || docker network crea
 #    first deploy, when there is no database yet.)
 if dc ps --services --status running | grep -qx backup; then
   dc exec -T backup sh /scripts/backup.sh once </dev/null
+  # Off the server at once, not at the next 6-hourly copy: this is the dump a bad migration needs.
+  # A failed upload doesn't stop the release (the local dump exists; the 6-hourly copy retries).
+  if dc ps --services --status running | grep -qx offsite; then
+    dc exec -T offsite sh /scripts/offsite.sh once </dev/null || echo "deploy: off-site copy failed, the next 6-hourly copy retries" >&2
+  fi
 fi
 
 # 2. Build the API image for this commit, here on the server (tag = commit, so the previous image
