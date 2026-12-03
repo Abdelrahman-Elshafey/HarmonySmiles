@@ -1,4 +1,4 @@
-// Type-checks everything (app, tests, seed script, config files) without emitting: `npm run typecheck`.
+// Type-checks everything (app, tests, scripts, config files) without emitting: `npm run typecheck`.
 // The production build uses tsconfig.build.json, which compiles only src/ minus the tests.
 {
   "compilerOptions": {
@@ -17,5 +17,5 @@
     "moduleDetection": "force",
     "skipLibCheck": true
   },
-  "include": ["src/**/*", "seed.ts", "*.config.ts"]
+  "include": ["src/**/*", "*.config.ts"]
 }

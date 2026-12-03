@@ -1,48 +1,158 @@
 # Deployment — HarmonySmiles
 
-Today: three Render resources: **Postgres** (free plan), the backend as a **Web Service**, and the frontend as a **Static Site**. Everything here was learned getting the first deploy to work. Check this list before treating a deploy problem as new.
+Production is one Docker stack on the owner's VPS, at **https://harmonysmiles.aelshafey.com**, behind the server's shared edge. Everything here was checked by running the same stack locally (§7); the steps that only exist on the server are marked **first time** and were not run yet.
 
-## 1. The database problem (decided: Q6)
+## 1. How it runs
 
-A **free Render Postgres expires 30 days after it is created**. After a 14-day grace period Render **deletes it with all its data**, and free databases have no backups ([Render docs](https://render.com/docs/free)). This is fine for testing, and impossible once real patients book.
+```
+visitor ──https──▶ edge ──http, network edge-harmonysmiles──▶ gateway ─┬─ /api/*   ─▶ api:3000 ─▶ postgres
+                   (aelshafey-server)                          (Caddy)  └─ the rest ─▶ frontend/ (static files)
+                                                                         backup ─▶ volume backups ─▶ offsite ─▶ R2
+```
 
-| Option | Cost | For | Against |
-|---|---|---|---|
-| **A. Render paid Postgres** (Basic-256mb) | about $6/month + storage | No code change, same dashboard. Point-in-time recovery on paid plans (3 days on the Hobby workspace). | Monthly cost. 256 MB RAM. |
-| **B. Neon free Postgres** | $0 | Doesn't expire. 1 GB per project. Only `DB_*` env vars change (and `DB_SSL=true`). | Scales to zero after 5 min idle (first query is a bit slower). Free tier, so no guarantees for production. |
-| **C. The owner's existing VPS** (UrConnection's, Docker + Caddy + backups already set up) | $0 extra | Full control and the same skills as UrConnection. Backups already exist. | Shares one server with another project. More to run yourself. Needs a (sub)domain. |
+- **The edge** (repo `aelshafey-server`, `~/apps/edge`) owns ports 80/443 for every project on the server: certificates, the `http://` → `https://` redirect, HSTS. It knows only "this hostname → that project's gateway".
+- **This stack** (`compose.prod.yml`, `~/apps/harmonysmiles`, compose project `harmonysmiles-prod`) publishes **no ports**. Its gateway joins the network `edge-harmonysmiles` as `harmonysmiles-gateway`; nothing else of the stack is reachable from outside it.
 
-> **Updated 2026-12-03:** the server is no longer "UrConnection's". Its ports 80/443 belong to the server's own **edge** (repo `aelshafey-server`), and every project runs as its own independent stack. HarmonySmiles therefore gets its own gateway, network and backups (see MASTER_PLAN Stage 0b and `docs/PROJECTS.md` in that repo); nothing is added to another project's Caddy or backup job.
+| Service | What it is |
+|---|---|
+| `gateway` | `caddy:2.11-alpine` with `docker/gateway/Caddyfile`: routes, the CSP and other security headers (S21), trusts the edge for the visitor's IP (S13). Serves `frontend/` from the checkout, mounted read-only. |
+| `api` | `harmonysmiles-api:<commit>`, built from `backend/Dockerfile`. Connects as the DB role `harmonysmiles_app` (S14). `TRUST_PROXY_HOPS=2`. |
+| `migrate` | Same image, `node dist/db/migrate.js`, as the schema's owner: new migrations, then the app role's rights. Runs before every start of `api`. |
+| `postgres` | `postgres:18-alpine`, volume `harmonysmiles-prod_pgdata`. |
+| `backup` | `pg_dump` at start and every 24 h into the volume `harmonysmiles-prod_backups`, 14 days kept (`docker/backup/backup.sh`). |
+| `offsite` | rclone: every 6 h, new dumps go to the R2 bucket `harmonysmiles-backups` (key scoped to that bucket), 30 days kept. Server only (`COMPOSE_PROFILES=offsite`). |
+| `local-edge` | Your computer only (`--profile local-edge`): a stand-in for the server's edge on https://localhost:8443. |
 
-**Decision (2026-12-02): C, the owner's VPS** (OVH VPS-1: 2 vCores, 4 GB RAM, 40 GB NVMe, daily backup, already runs UrConnection at about 150 MB RAM). Estimated load: ≈350 bytes per appointment, at most about 4,000 appointments a year = **≈1.5 MB/year**, under 50 MB after 10 years. Postgres + the API need about 150–200 MB RAM. Extra cost: **$0**. Domain: `harmonysmiles.aelshafey.com`. The VPS is probably not in Europe: fine for the portfolio phase, revisit for the real-clinic v2. **The Render free DB already expired (2026-12)**, so the Render demo is down until Stage 0b. Everything below documents the old Render setup until Stage 0b replaces it.
+Every service has a memory limit (R17, §8). The names (folder, compose project, network, alias, image, deploy lock, bucket, subdomain) are registered in `aelshafey-server` `docs/PROJECTS.md`, the one file that lists every project on the server: check it before adding a name, and update it when something here changes.
 
-## 2. Render settings that must be right
-- **Root Directory** set per service: `backend` (Web Service) and `frontend` (Static Site). There's no root `package.json`, so an empty Root Directory fails the build at once.
-- **Web Service**: Build Command `npm ci --include=dev && npm run build` (`npm ci` installs exactly the lockfile, like CI; `--include=dev` because `NODE_ENV=production` makes npm skip the devDependencies the build needs, TypeScript included), Start Command `npm start`. `dist/` is not in git; the build creates it on every deploy. **Since Stage 3 the schema comes from migrations**: run `node dist/db/migrate.js` before `npm start` (e.g. Start Command `node dist/db/migrate.js && npm start`). It applies only what's new, and is safe to run on every deploy.
-- **Static Site**: empty Build Command, Publish Directory `.` (`index.html` sits directly in `frontend/`). No env vars: `API_BASE_URL` is set in `page/config.js`.
-- **Health Check Path**: `/health`.
+**Rules of the shared server:** no published ports; a deploy touches only this stack (no `docker system/image/network prune`, nothing of another project); this project's backups are its own (never added to another project's job).
 
-## 3. Backend env vars (Render → Web Service → Environment)
-`.env` never reaches Render, so add each var by hand: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSL=true` (required for managed Postgres; local dev doesn't need it, so it's easy to forget), `JWT_SECRET` (32+ characters), `NODE_ENV=production` (**required**: the server refuses to start without `NODE_ENV`; it also means JSON logs), `CORS_ORIGINS` (the frontend's address, e.g. `https://harmonysmiles.aelshafey.com`; **required in production**) and `TRUST_PROXY_HOPS=1` (one proxy in front of the API: Render's, or Caddy on the VPS; without it every visitor shares one rate limit). A missing or invalid var stops the server at startup, and the log lists each problem (`config/env.ts`).
-**Don't set `PORT`**: Render injects its own, and `server.ts` reads it.
+**History.** Until 2026-12 the demo ran on Render (free Postgres, Web Service, Static Site). The free database expired, and the owner chose the VPS (Q6, 2026-12-02): about $0 extra, ≈1.5 MB of data a year, Postgres + API ≈100 MB of RAM. The VPS is probably outside Europe: fine for the portfolio phase, revisited for the real-clinic v2 together with TLS to the DB (S4) and backup encryption.
 
-## 4. Failure modes already seen
+## 2. First deploy (first time, in this order)
+
+**1. Server repo (`aelshafey-server`).** Its README, "Adding a project", is the how-to. In short:
+1. Memory check: `docker stats --no-stream`. This stack needs about 120 MB and is limited to 900 MB in total (§8).
+2. Cloudflare DNS: `A harmonysmiles → 15.235.241.21`, **proxy off** (grey cloud). Check: `nslookup harmonysmiles.aelshafey.com 1.1.1.1`. Grey, not orange: with Cloudflare proxying there would be a third proxy, and `TRUST_PROXY_HOPS=2` would be wrong (S13).
+3. On the server: `docker network create edge-harmonysmiles`. **Before** the edge's `compose.yml` names it: the edge refuses to start with a missing network, and then every site on the server is down.
+4. In the server repo: the network in `compose.yml` and `caddy/sites/harmonysmiles.caddy`; push, wait for the Validate check, then on the server `git pull`, `docker network connect edge-harmonysmiles edge-caddy-1`, `caddy reload`. Update `docs/PROJECTS.md` (HarmonySmiles: live).
+
+**2. Off-site bucket.** Cloudflare → R2: create the bucket `harmonysmiles-backups`, then an API token with **Object Read & Write on that bucket only**. Note the endpoint (`https://<account-id>.r2.cloudflarestorage.com`), the key id and the secret.
+
+**3. The stack**, on the server:
+```bash
+cd ~/apps && git clone https://github.com/Abdelrahman-Elshafey/HarmonySmiles.git harmonysmiles
+cd harmonysmiles
+cp .env.prod.example .env.prod && chmod 600 .env.prod
+nano .env.prod      # POSTGRES_PASSWORD, DB_APP_PASSWORD, JWT_SECRET: each `openssl rand -hex 32`;
+                    # COMPOSE_PROFILES=offsite and the four OFFSITE_* values from step 2
+git fetch && sh scripts/deploy.sh "$(git rev-parse origin/main)"
+```
+The first deploy has no database to back up yet, so it skips that step. It ends with `{"status":"ok","db":"up"}` and `deploy: <commit> is live`.
+
+**4. The first admin** (§5), then sign in at https://harmonysmiles.aelshafey.com/page/admin/login.html.
+
+**5. Check the visitor IP once (S13).** Sign in, then `docker compose -f compose.prod.yml --env-file .env.prod logs api | grep admin/login`: the line's `"ip"` must be **your own public IP** (compare with https://ifconfig.me). The edge's or the gateway's address (`172.x`) means a hop is missing; an address you don't know means one hop too many.
+
+**6. Check the rest:**
+```bash
+curl -sI https://harmonysmiles.aelshafey.com/ | grep -iE 'strict-transport|content-security|^server'   # HSTS + CSP, no Server
+curl -s https://harmonysmiles.aelshafey.com/api/health/db                                            # {"status":"ok","db":"up"}
+docker compose -f compose.prod.yml --env-file .env.prod logs offsite | tail -3                       # "copied to r2:harmonysmiles-backups"
+```
+
+**7. Monitoring.** An UptimeRobot (or similar) HTTP monitor on `https://harmonysmiles.aelshafey.com/api/health/db` every 5 minutes (B31: the database too, not only the process). Add it to `docs/PROJECTS.md` §2.
+
+## 3. Day to day
+
+On the server, in `~/apps/harmonysmiles`. `dc` below is short for `docker compose -f compose.prod.yml --env-file .env.prod`.
+
+**Release:** a PR `dev` → `main`. **Deploy** (by hand, after the merge):
+```bash
+git fetch && sh scripts/deploy.sh "$(git rev-parse origin/main)"
+```
+`deploy.sh` checks out exactly that commit, takes a backup, builds `harmonysmiles-api:<commit>` on the server, starts it (`migrate` first, `--wait` until healthy), reloads the gateway if its Caddyfile changed, restarts `backup`/`offsite` if their script changed, deletes this project's older images (keeps the previous one) and ends with a smoke test through the gateway. One deploy at a time (`/tmp/harmonysmiles-deploy.lock`). A page or style change is live as soon as the checkout has it: the gateway serves `frontend/` straight from the folder.
+
+**Rollback:** `sh scripts/deploy.sh <older commit>`. Migrations are **not** undone; a migration that must be reversed needs a new migration.
+
+```bash
+dc ps                          # what runs, and health
+dc logs -f api                 # JSON request logs (no query strings, no patient data)
+dc exec -T backup sh /scripts/backup.sh once    # a backup now
+dc exec -T backup ls -lh /backups               # the local dumps
+```
+
+## 4. Restore a backup
+
+```bash
+dc exec -T backup ls -1t /backups | head        # pick a dump
+dc stop api                                     # nobody writes while it restores
+dc exec -T backup pg_restore --clean --if-exists --no-owner -d harmonysmiles /backups/<file>.dump
+dc up -d --wait                                 # migrate runs again: re-applies the app role's rights
+```
+From R2 (the server's disk is gone): set up the server and the stack as in §2, then copy a dump into the backups volume and restore it the same way:
+```bash
+dc run --rm --no-deps -v harmonysmiles-prod_backups:/restore --entrypoint rclone offsite \
+  copy r2:harmonysmiles-backups/<file>.dump /restore
+```
+A restore test (dump → empty database → row counts, the audit log and its trigger) passed on the local stack on 2026-12-03; repeat it after any change to the backup scripts.
+
+## 5. Admin accounts
+
+There's no sign-up page. The seed is built into the image (R13) and runs inside the `api` container, with its database role. Type the password into the shell without echo, so it never lands in the shell history:
+```bash
+read -r ADMIN_USERNAME; read -rs ADMIN_PASSWORD; export ADMIN_USERNAME ADMIN_PASSWORD
+dc exec -T -e ADMIN_USERNAME -e ADMIN_PASSWORD api node dist/db/seed.js                    # create
+dc exec -T -e ADMIN_USERNAME -e ADMIN_PASSWORD api node dist/db/seed.js --reset-password   # new password
+unset ADMIN_PASSWORD
+```
+The password needs 12+ characters and at most 72 bytes. A reset doesn't end sessions that are already open; they expire within 8 hours (S5, v2). Locally: `npm run seed` / `npm run seed:reset-password` in `backend/`, with the two variables set in the shell.
+
+## 6. Secrets (`.env.prod`)
+
+Only on the server, `chmod 600`, never in git (`.gitignore`), never copied anywhere else. The template `.env.prod.example` lists every setting. `compose.prod.yml` refuses to start with a missing or empty secret.
+
+| Setting | Changing it |
+|---|---|
+| `JWT_SECRET` | Next deploy (or `dc up -d`); every admin is signed out. |
+| `DB_APP_PASSWORD` | Next deploy: `migrate` sets the new password before `api` starts with it. |
+| `POSTGRES_PASSWORD` | Read by Postgres only when the volume is created. Change it in the database first (`ALTER ROLE harmonysmiles PASSWORD …` as that role), then in `.env.prod`. |
+| `OFFSITE_*` | `dc up -d offsite`. |
+
+## 7. On your computer
+
+The same stack, with a stand-in for the edge, at https://localhost:8443 (127.0.0.1 only; UrConnections' local stack holds 443). Docker Desktop must run.
+```bash
+cp .env.prod.example .env.prod      # fill the three secrets with any long values (only for this computer)
+docker network create edge-harmonysmiles        # once
+docker compose -f compose.prod.yml --env-file .env.prod --profile local-edge up -d --build --wait
+docker compose -f compose.prod.yml --env-file .env.prod --profile local-edge down       # stop (add -v to delete the data)
+```
+The browser warns about the certificate until you trust Caddy's local root (`docker compose … cp local-edge:/data/caddy/pki/authorities/local/root.crt .`, then import it as a trusted root), or accept the warning for this site. In Git Bash, put `MSYS_NO_PATHCONV=1` in front of `docker compose … exec` commands with container paths (`/scripts/…`), or Git Bash rewrites them into Windows paths. CI starts this stack on every push too (job `stack`).
+
+## 8. Memory (R17)
+
+Docker sets no memory limit by default, and the server's 4 GB are shared by independent projects. Every service here has one (`mem_limit` in `compose.prod.yml`); a container that goes over is killed and restarted, and only this project is affected.
+
+| Service | Measured (local stack, after a booking, a confirm and a backup) | Limit |
+|---|---|---|
+| postgres | 62 MB | 256 MB (its `shared_buffers`, 128 MB by default, fill as data is read) |
+| api | 31 MB | 256 MB |
+| gateway | 15 MB | 64 MB |
+| backup, offsite | < 1 MB idle | 128 MB each |
+
+Measure again on the server after a week (`docker stats --no-stream`) and adjust.
+
+## 9. Failure modes
 
 | Symptom | Cause / fix |
 |---|---|
-| Deploy hangs ~15 min, then "Timed Out", while the logs say "Server is running" | The server wasn't bound to `0.0.0.0`. `server.ts` now passes it explicitly; keep it. |
-| `Connection terminated due to connection timeout` from outside Render | The TLS handshake over a real network took longer than 2 s. `connectionTimeoutMillis` is 10000 in `db.ts`; don't lower it. |
-| Login says "Invalid username or password" but the DB works | The seed hasn't been run against *this* DB (admin login ≠ DB credentials). |
-| First request after a quiet period hangs 30–60 s | A free Web Service sleeps after ~15 min idle. This is a cold start, not a bug. |
-| Every frontend request fails after renaming the service | `API_BASE_URL` in both frontend JS files still points to the old name. |
-
-## 5. Seeding the production admin
-Render doesn't run `seed.ts`. Run it from your machine, pointed at the production DB's **External** hostname (the Internal one only resolves inside Render), with one-off variables for this PowerShell session only, so `.env` stays untouched (Node's `process.loadEnvFile` never overrides a variable that is already set):
-```powershell
-cd backend
-$env:DB_HOST="<external host>"; $env:DB_USER="..."; $env:DB_PASSWORD="..."; $env:DB_NAME="..."; $env:DB_PORT="5432"; $env:DB_SSL="true"
-$env:ADMIN_USERNAME="..."; $env:ADMIN_PASSWORD="..."   # 12+ characters
-npm run seed
-```
-`seed.ts` loads the app's config (`config/env.ts`), which requires a `JWT_SECRET` of 32+ characters even though the seed never uses it. A local `.env` supplies one; without a `.env`, also set `$env:JWT_SECRET` to any 32+ character value for this session.
-Close the terminal afterwards so the secrets don't stay in that session.
+| `network edge-harmonysmiles declared as external, but could not be found` | Create it (`docker network create edge-harmonysmiles`); `deploy.sh` also does. |
+| The site answers 502 from the edge | The gateway isn't on `edge-harmonysmiles` or isn't running: `dc ps`, `docker network inspect edge-harmonysmiles`. |
+| `api` never becomes healthy, `migrate` exited 1 | `dc logs migrate`: a failing migration is rolled back and named. An edited migration is refused on purpose (checksum). |
+| Every visitor shares one rate limit, or login is locked for everyone | `TRUST_PROXY_HOPS` doesn't match the real chain (§2 step 5). Orange-cloud DNS adds a hop. |
+| `permission denied for table …` (42501) in the API's log | A table the app role has no rights on: `dc up -d migrate` re-applies them. If the API needs a new kind of right, change `db/appRole.ts` (and its test). |
+| `sh: …\r: not found` in `backup` or `offsite` | A script with Windows line endings. `.gitattributes` keeps `*.sh` as LF; a file copied by hand may not be. |
+| Login says "Invalid username or password" but the DB works | No admin in *this* database yet (§5). Admin logins are not DB credentials. |
+| A page is blank or unstyled, the console shows "violates the following Content Security Policy" | A new external script, style, font or frame: allow its host in the CSP (`docker/gateway/Caddyfile`), or better, serve the file from `frontend/`. |
+| Old pages after a deploy | They're `no-cache`, so a reload fetches them; check that the server's checkout is the commit you expect (`git log -1`). |

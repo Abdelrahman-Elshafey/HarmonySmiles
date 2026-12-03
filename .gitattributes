@@ -1,0 +1,4 @@
+# Files that run inside Linux containers keep LF line endings, also in a Windows checkout
+# (core.autocrlf would turn them into CRLF, and `sh` then fails on every "\r").
+*.sh text eol=lf
+Caddyfile text eol=lf

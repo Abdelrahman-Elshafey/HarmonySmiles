@@ -1,0 +1,193 @@
+# The production stack (Stage 0b). Secrets come from .env.prod (never committed; template:
+# .env.prod.example). On the server it lives in ~/apps/harmonysmiles and is deployed with
+# scripts/deploy.sh; on your computer, docs/DEPLOYMENT.md "On your computer" runs the same stack.
+#
+#   visitor ──https──▶ edge ──http──▶ gateway ─┬─ /api/*   ─▶ api ──▶ postgres
+#                                              └─ the rest ─▶ frontend/ (static files)
+#
+# This stack publishes NO ports on the server. Ports 80/443 belong to the server's edge (a Caddy
+# that does HTTPS and sends each hostname to its project's gateway; repo aelshafey-server). The edge
+# reaches our gateway over the network edge-harmonysmiles; every other service is reachable only
+# inside this project's own network, by its service name (api:3000, postgres:5432).
+# Names that must stay unique on the server (project, network, alias, images, bucket) are listed
+# in aelshafey-server's docs/PROJECTS.md.
+
+# Its own project name: containers, volumes and the default network are all harmonysmiles-prod_*,
+# so they never mix with the dev database (project "harmonysmiles") or another project's.
+name: harmonysmiles-prod
+
+# YAML anchors (&name, pasted in with *name): settings shared by several services.
+# ${VAR:?message} = required: compose refuses to start and prints the message if it's unset.
+x-api-env: &api-env
+  NODE_ENV: production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: ${POSTGRES_DB:-harmonysmiles}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env.prod}
+
+x-api-build: &api-build
+  context: ./backend
+
+services:
+  # Our own Caddy, plain HTTP inside Docker: /api/* to the API, the rest from frontend/, plus the
+  # security headers (docker/gateway/Caddyfile). HTTPS is the edge's job: no ports, no certificates.
+  gateway:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    volumes:
+      # FOLDERS, not single files: a single-file mount keeps showing the container the old file
+      # after `git pull` replaces it. With folders, a new page is live at once and `caddy reload`
+      # reads the current Caddyfile.
+      - ./docker/gateway:/etc/caddy:ro
+      - ./frontend:/srv:ro
+    # Nothing to keep: no certificates here. tmpfs = in memory (otherwise the image's /data and
+    # /config become anonymous volumes that pile up).
+    tmpfs:
+      - /data
+      - /config
+    networks:
+      default: {} # this project's private network: reaches api
+      edge:
+        # The name the edge uses for us. Unique on the whole server: the edge is on every
+        # project's network, and a plain "gateway" would be ambiguous to it.
+        aliases: [harmonysmiles-gateway]
+    depends_on:
+      api:
+        condition: service_healthy
+    mem_limit: 64m # R17: see the note at the bottom
+
+  # Stand-in for the server's edge, ONLY on your computer (--profile local-edge); the server's real
+  # edge lives in ~/apps/edge. Same chain as live: edge → gateway → api, 2 proxy hops.
+  local-edge:
+    image: caddy:2.11-alpine
+    profiles: ["local-edge"]
+    restart: unless-stopped
+    ports:
+      # 127.0.0.1 only: this computer, not your network. 8443, not 443: other projects' local
+      # stacks use 443 (aelshafey-server docs/PROJECTS.md §4).
+      - "127.0.0.1:${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./docker/local-edge:/etc/caddy:ro
+      - local_edge_data:/data # Caddy's local certificate authority: keep it, so the root you trusted stays valid
+      - local_edge_config:/config
+    networks: [edge]
+    depends_on: [gateway]
+
+  api:
+    build: *api-build
+    image: harmonysmiles-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *api-env
+      # SECURITY (S14): the API connects as its own role, which may only read and write rows (and
+      # only add rows to the audit log). The migrate job creates it and grants exactly that.
+      DB_USER: ${DB_APP_USER:-harmonysmiles_app}
+      DB_PASSWORD: ${DB_APP_PASSWORD:?set DB_APP_PASSWORD in .env.prod}
+      # S13: the server's edge + our gateway. Never more than the real number of proxies.
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
+    depends_on:
+      # Start only after the schema (and the API's role) is up to date.
+      migrate:
+        condition: service_completed_successfully
+    mem_limit: 256m
+
+  # One-off job: applies new migrations as the schema's owner, then (re)grants the API role's rights,
+  # then exits. `api` waits for it to succeed, so the API never runs against an outdated schema.
+  migrate:
+    build: *api-build
+    image: harmonysmiles-api:${IMAGE_TAG:-latest}
+    command: ["node", "dist/db/migrate.js"]
+    restart: "no"
+    environment:
+      <<: *api-env
+      DB_USER: ${POSTGRES_USER:-harmonysmiles}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+      DB_APP_USER: ${DB_APP_USER:-harmonysmiles_app}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:?set DB_APP_PASSWORD in .env.prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 256m
+
+  postgres:
+    image: postgres:18-alpine # the same major as the dev database and CI
+    restart: unless-stopped
+    environment:
+      # The owner: creates the schema (migrate) and takes the backups. The API never uses it.
+      POSTGRES_USER: ${POSTGRES_USER:-harmonysmiles}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+      POSTGRES_DB: ${POSTGRES_DB:-harmonysmiles}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+
+  # A pg_dump at start and every 24 h into the "backups" volume (docker/backup/backup.sh).
+  backup:
+    image: postgres:18-alpine # same major as the database, so pg_dump matches the server
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/scripts/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-harmonysmiles}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+      PGDATABASE: ${POSTGRES_DB:-harmonysmiles}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./docker/backup:/scripts:ro
+      - backups:/backups
+    depends_on:
+      # After the schema exists: a dump taken before `migrate` would back up an empty database.
+      migrate:
+        condition: service_completed_successfully
+    mem_limit: 128m
+
+  # Off-site copies to this project's own Cloudflare R2 bucket every 6 h (docker/backup/offsite.sh).
+  # Only where .env.prod sets COMPOSE_PROFILES=offsite (the server), so the stack runs on your
+  # computer without a bucket.
+  offsite:
+    image: rclone/rclone:1.71.2
+    profiles: ["offsite"]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/scripts/offsite.sh"]
+    environment:
+      OFFSITE_S3_BUCKET: ${OFFSITE_S3_BUCKET:-}
+      OFFSITE_KEEP_DAYS: ${OFFSITE_KEEP_DAYS:-30}
+      # rclone builds its "r2" remote from these variables (no config file to manage).
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ENDPOINT: ${OFFSITE_S3_ENDPOINT:-}
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${OFFSITE_S3_ACCESS_KEY_ID:-}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${OFFSITE_S3_SECRET_ACCESS_KEY:-}
+      # The key may only touch its own bucket, so don't try to list or create buckets.
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+    volumes:
+      - ./docker/backup:/scripts:ro
+      - backups:/backups:ro # read-only: this service can never change the local backups
+    mem_limit: 128m
+
+# R17: memory limits. The server has 4 GB for several independent projects, and Docker sets no
+# limit by default: a runaway container here (a leak, a huge query) could make the kernel kill
+# other projects' containers. A container over its limit is killed and restarted by
+# `restart: unless-stopped`; only this project is affected. Measured with `docker stats` after a
+# booking, a confirm and a backup (2026-12-03): api 31 MB, postgres 62 MB, gateway 15 MB, backup
+# under 1 MB. Postgres gets the most room: its shared_buffers (128 MB by default) fill as data is read.
+
+volumes:
+  pgdata:
+  backups:
+  local_edge_data:
+  local_edge_config:
+
+networks:
+  # Shared only with the server's edge (one such network per project, so projects can't reach each
+  # other). Created by hand once (`docker network create edge-harmonysmiles`; scripts/deploy.sh also
+  # creates it if missing): no stack owns it, so `down` never removes it.
+  edge:
+    name: edge-harmonysmiles
+    external: true

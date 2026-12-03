@@ -2,9 +2,12 @@ import { closePool, getClient } from '../config/db.js';
 import { env } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 import { resetAndMigrate, runMigrations } from './migrator.js';
+import { syncAppRole } from './appRole.js';
 
 // CLI: `npm run db:migrate` applies new migrations; `npm run db:reset` (dev only) rebuilds the DB.
-// In production, run the built version before starting the API: `node dist/db/migrate.js`.
+// In production, run the built version before starting the API: `node dist/db/migrate.js` (the
+// `migrate` service in compose.prod.yml), as the schema's owner. With DB_APP_USER set it then
+// creates/updates the API's own role and its rights (S14, appRole.ts).
 const reset = process.argv.includes('--reset');
 
 const main = async (): Promise<void> => {
@@ -23,6 +26,10 @@ const main = async (): Promise<void> => {
         ? `${reset ? 'Reset, then applied' : 'Applied'}: ${applied.join(', ')}`
         : `Database ${env.DB_NAME} is already up to date`,
     );
+    if (env.DB_APP_USER && env.DB_APP_PASSWORD) {
+      await syncAppRole(client, env.DB_APP_USER, env.DB_APP_PASSWORD);
+      logger.info(`Role ${env.DB_APP_USER}: rights for the API granted`);
+    }
   } finally {
     client.release();
   }

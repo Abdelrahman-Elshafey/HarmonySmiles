@@ -44,7 +44,7 @@ export const getClient = (): Promise<PoolClient> => {
   return pool.connect();
 };
 
-// Ends the pool: used by graceful shutdown, one-off scripts (seed.ts) and tests, so they can exit.
+// Ends the pool: used by graceful shutdown, one-off scripts (db/seed.ts) and tests, so they can exit.
 export const closePool = (): Promise<void> => {
   return pool.end();
 };

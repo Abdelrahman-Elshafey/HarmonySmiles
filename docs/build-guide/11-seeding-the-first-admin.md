@@ -1,6 +1,6 @@
 # Part 11 — Seeding the First Admin
 
-> **Since Part 24** the seed has no `SALT_ROUNDS` of its own: it imports `BCRYPT_ROUNDS` from `auth.service.ts`, the same cost the login's dummy hash is made with.
+> **Since Part 24** the seed has no `SALT_ROUNDS` of its own: it imports `BCRYPT_ROUNDS` from `auth.service.ts`, the same cost the login's dummy hash is made with. Since **Part 25** it lives in `src/db/seed.ts` (so it's built into the production image), its SQL is in `auth.service.ts` (`createAdminService`, `resetAdminPasswordService`), and `--reset-password` changes an existing admin's password.
 
 Here's a problem every admin-login system has to solve once, at the very beginning, and it's easy to not think about until you actually hit it: `POST /admin/login` checks a submitted password against a row in the `admins` table — but on a brand new database, that table is empty. There's no login endpoint that could ever create the *first* admin account, because creating an admin isn't something the public API exposes at all (and shouldn't — an open "create an admin" endpoint would be a serious security hole). You need some other way in, exactly once, before the app is otherwise usable.
 

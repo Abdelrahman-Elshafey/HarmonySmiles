@@ -1,0 +1,14 @@
+# Stand-in for the server's edge, on your computer only (compose.prod.yml, profile "local-edge").
+# On the server this job belongs to the server's own edge (repo aelshafey-server), which does the
+# same for harmonysmiles.aelshafey.com with Let's Encrypt.
+#
+# Same chain as live (edge → gateway → api = 2 proxy hops), so TRUST_PROXY_HOPS=2, the CSP and the
+# routing behave the same here. For "localhost" Caddy signs certificates with its own local
+# authority, so the browser warns until you trust its root (docs/DEPLOYMENT.md, "On your computer").
+# No HSTS: sent for localhost, browsers would force HTTPS on every other local dev server too.
+
+localhost {
+	# The gateway drops its own Server header; this Caddy would add one again on the way out.
+	header -Server
+	reverse_proxy harmonysmiles-gateway:80
+}

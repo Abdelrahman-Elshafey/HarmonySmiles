@@ -1,5 +1,5 @@
 # Local development database. Start: `npm run db:up` · stop: `npm run db:down` · logs: `npm run db:logs`
-# Production hosting comes in Stage 0b (docs/MASTER_PLAN.md).
+# Development only. Production is the stack in ../compose.prod.yml (docs/DEPLOYMENT.md).
 
 name: harmonysmiles
 

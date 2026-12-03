@@ -4,8 +4,9 @@ import { closePool } from './config/db.js';
 import { logger } from './utils/logger.js';
 import { createShutdown } from './utils/shutdown.js';
 
-// Bind to 0.0.0.0 explicitly: without a host, Render's port probe couldn't reach the app and the
-// deploy timed out after ~15 minutes, while the logs looked perfectly fine.
+// Bind to 0.0.0.0 explicitly: in a container, the gateway and Docker's health check reach the API
+// over the container's network address, not localhost. (On Render, a missing host made the deploy
+// time out after ~15 minutes while the logs looked perfectly fine.)
 // Express 5 calls this callback on failure too (with the error), so check it before logging success.
 const server = createApp().listen(env.PORT, '0.0.0.0', (err?: NodeJS.ErrnoException) => {
   if (err?.code === 'EADDRINUSE') {

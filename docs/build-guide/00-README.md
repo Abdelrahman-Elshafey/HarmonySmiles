@@ -60,6 +60,7 @@ Read them in order — each one assumes you've done the previous ones.
 | [22](22-audit-log-and-export.md) | Audit Log and Patient Export | An append-only table enforced by a trigger, why a log has no foreign keys, data-modifying CTEs (change + log in one statement), `FOR UPDATE`, and the patient's right of access |
 | [23](23-code-shape.md) | Code Shape | `handle(schema, controller)` and types that come from the schema, no try/catch with Express 5, deriving types from lists, splitting a service, and escaping `LIKE` wildcards |
 | [24](24-third-pass-review-fixes.md) | Third-Pass Review Fixes | `lpad` that cuts, ids checked against the real column type, a sweep that logs once under concurrency (`FOR UPDATE`), DB timeouts and 503, who gets the blame (400 vs 500), logs without patient data, failing closed, and answers that reveal nothing |
+| [25](25-moving-to-the-vps.md) | Moving to the VPS | A Docker image in two stages, a stack with no published ports behind a shared edge, one origin (no CORS), a CSP for the pages, proxy hops, a database role with only the rights it needs, backups that are tested by restoring, and memory limits on a shared server |
 
 ## A note on "why," repeated throughout
 
