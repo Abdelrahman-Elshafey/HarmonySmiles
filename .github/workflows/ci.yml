@@ -67,3 +67,42 @@ jobs:
           TEST_DB_PASSWORD: ci
           TEST_DB_NAME: harmonysmiles_test
       - run: npm run build
+
+  # Stage 0b: the production stack (compose.prod.yml) starts and answers, so a broken Dockerfile,
+  # Caddyfile, compose file or shell script turns the PR red instead of failing on the server.
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: . # the stack lives at the repo root
+    # Throwaway values for this run only (the real ones live only in the server's .env.prod).
+    env:
+      POSTGRES_PASSWORD: ci-owner-password
+      DB_APP_PASSWORD: ci-app-role-password
+      JWT_SECRET: ci-secret-only-used-by-this-workflow-run
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Shell scripts (shellcheck)
+        run: shellcheck -s sh scripts/deploy.sh docker/backup/*.sh
+
+      - name: Gateway config
+        run: docker run --rm -v "$PWD/docker/gateway:/etc/caddy:ro" caddy:2.11-alpine caddy validate --config /etc/caddy/Caddyfile
+
+      # The same commands as scripts/deploy.sh: build, then start everything and wait until healthy
+      # (migrate must succeed first). The edge network is external, as on the server.
+      - name: Start the stack
+        run: |
+          docker network create edge-harmonysmiles
+          docker compose -f compose.prod.yml --env-file .env.prod.example up -d --build --wait
+
+      # Through the gateway, the way the edge reaches it: gateway → api → postgres, and a page.
+      - name: Smoke test
+        run: |
+          docker compose -f compose.prod.yml --env-file .env.prod.example exec -T gateway wget -qO- http://127.0.0.1/api/health/db
+          docker compose -f compose.prod.yml --env-file .env.prod.example exec -T gateway wget -qO /dev/null http://127.0.0.1/
+
+      - name: Logs (on failure)
+        if: failure()
+        run: docker compose -f compose.prod.yml --env-file .env.prod.example logs

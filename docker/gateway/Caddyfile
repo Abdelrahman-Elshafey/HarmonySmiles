@@ -1,0 +1,78 @@
+# The gateway: HarmonySmiles' own Caddy inside its stack (service `gateway` in compose.prod.yml).
+# Docs: https://caddyserver.com/docs/caddyfile
+#
+#   visitor ──https──▶ edge (the server's, repo aelshafey-server) ──http──▶ gateway (this file)
+#                                                                            ├─ /api/*  ─▶ api:3000
+#                                                                            └─ the rest ─▶ frontend/ (static files)
+#
+# One origin for the site and the API, so the browser never makes a cross-origin call (no CORS, R18).
+# HTTPS is NOT done here: the edge holds the certificates, redirects http:// and sends HSTS, then
+# forwards plain HTTP over the private network edge-harmonysmiles. Everything that belongs to this
+# project (paths, security headers, caching) lives here, so it changes without touching the edge.
+# After an edit: `caddy reload` (scripts/deploy.sh does it when this file changed in a deploy).
+{
+	servers {
+		# SECURITY (S13): the visitor's IP. The edge writes it into X-Forwarded-For. Caddy normally
+		# distrusts that header and replaces it with the address the connection came from, which here
+		# is always the edge: every visitor would share one rate limit. So trust it from private
+		# addresses. Only the edge (on edge-harmonysmiles, shared with nobody else) and this stack's own
+		# containers have one. The API then counts 2 hops (edge + gateway): TRUST_PROXY_HOPS=2.
+		trusted_proxies static private_ranges
+	}
+}
+
+# ":80" = any hostname, plain HTTP: the edge already checked the hostname and did HTTPS.
+:80 {
+	encode zstd gzip
+
+	# SECURITY (S21): helmet only covers the API's JSON. These cover the pages too, and with the admin
+	# token in localStorage on the same origin as every marketing page, the CSP is what stops an
+	# injected or foreign script from reading it.
+	header {
+		# Scripts only from this site and the pinned Bootstrap CDN (each tag also has an SRI hash).
+		# Styles: Bootstrap and Font Awesome from their CDNs; style-src-attr allows the few style="..."
+		# attributes in the pages (they can't run code). img-src https: because the marketing pages
+		# still hotlink other sites' images (S22: they move into assets/ in the frontend pass, then
+		# this becomes 'self' data:). The only frame is the Google map; fetches go to this site only.
+		Content-Security-Policy "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src-attr 'unsafe-inline'; font-src 'self' https://cdnjs.cloudflare.com; img-src 'self' data: https:; frame-src https://www.google.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		# Don't guess file types (a "picture" can't be run as a script).
+		X-Content-Type-Options "nosniff"
+		# Nobody may show this site inside a frame (clickjacking). Old-browser twin of frame-ancestors.
+		X-Frame-Options "DENY"
+		# Other sites learn only our origin, never full URLs (patient ids are in admin URLs).
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Browser features the site never uses are switched off.
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		# Don't advertise the server software (the edge drops its own).
+		-Server
+	}
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+
+	# The static site: frontend/ from the repo, mounted read-only (compose.prod.yml).
+	handle {
+		root * /srv
+		# Repo notes are not part of the site.
+		@notes path *.md
+		respond @notes 404
+
+		# No build step, so file names never change: browsers must re-check them on every visit (a
+		# cheap "not modified" thanks to the ETag), or a deploy wouldn't reach them. Images rarely
+		# change and are the heavy part: a day.
+		@images path /assets/*
+		header @images Cache-Control "public, max-age=86400"
+		@code not path /assets/*
+		header @code Cache-Control "no-cache"
+
+		file_server
+	}
+
+	# A missing page gets the site's own 404 page (its links are relative: fine up to one folder deep).
+	handle_errors 404 {
+		root * /srv
+		rewrite * /page/404error.html
+		file_server
+	}
+}

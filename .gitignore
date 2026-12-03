@@ -10,3 +10,6 @@ desktop.ini
 # Claude Code local state (personal to this machine/session, not shared)
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
+
+# Production secrets (compose.prod.yml); the template is .env.prod.example
+.env.prod

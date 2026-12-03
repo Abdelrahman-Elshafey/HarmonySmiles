@@ -19,6 +19,12 @@ describe('app (no database)', () => {
     expect(res.body).toEqual({ status: 'ok' });
   });
 
+  it('B31: the health checks are reachable under /api too (the gateway forwards only /api/*)', async () => {
+    const res = await request(app).get('/api/health');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok' });
+  });
+
   it('POST /api/appointments with an empty body: 400 with per-field errors', async () => {
     const res = await request(app).post('/api/appointments').send({});
     expect(res.status).toBe(400);
@@ -86,6 +92,16 @@ describe('app (no database)', () => {
     expect(other.headers['access-control-allow-origin']).toBeUndefined();
   });
 
+  it('R18: without CORS_ORIGINS, production sends no CORS header (same-origin only); dev allows any', async () => {
+    const production = createApp({ corsOrigins: undefined, production: true });
+    const prod = await request(production).get('/health').set('Origin', 'https://evil.example');
+    expect(prod.headers['access-control-allow-origin']).toBeUndefined();
+
+    const development = createApp({ corsOrigins: undefined, production: false });
+    const dev = await request(development).get('/health').set('Origin', 'http://localhost:5500');
+    expect(dev.headers['access-control-allow-origin']).toBe('*');
+  });
+
   it('S1: 10 failed logins per IP, then 429 in the usual error shape', async () => {
     for (let i = 0; i < 10; i++) {
       expect((await request(app).post('/api/admin/login').send({})).status).toBe(400);
@@ -125,6 +141,30 @@ describe('app (no database)', () => {
     expect(entry.req.ip).toBe('203.0.113.7');
   });
 
+  it('S13: with 2 hops (the edge, then the gateway), req.ip is the visitor, even with a forged X-Forwarded-For', async () => {
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, { write: (line: string) => lines.push(line) });
+    const vps = createApp({ trustProxyHops: 2, logger });
+    // The edge appends the visitor's address, the gateway appends the edge's. Anything to their left
+    // came from the visitor and is ignored.
+    await request(vps).get('/api/nope').set('X-Forwarded-For', '203.0.113.7, 172.18.0.2');
+    await request(vps).get('/api/nope').set('X-Forwarded-For', '1.2.3.4, 203.0.113.7, 172.18.0.2');
+
+    const ips = lines.filter((line) => line.includes('request completed')).map((line) => JSON.parse(line).req.ip);
+    expect(ips).toEqual(['203.0.113.7', '203.0.113.7']);
+  });
+
+  it('B31: health checks are not logged under either path, other requests are', async () => {
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, { write: (line: string) => lines.push(line) });
+    const logged = createApp({ logger });
+    for (const path of ['/health', '/health/db', '/api/health', '/api/health/db']) await request(logged).get(path);
+    expect(lines.filter((line) => line.includes('request completed'))).toHaveLength(0);
+
+    await request(logged).get('/api/healthcare'); // only the health routes themselves are skipped
+    expect(lines.filter((line) => line.includes('request completed'))).toHaveLength(1);
+  });
+
   it('S15: the request log leaves out the query string (admin searches are names and phone numbers)', async () => {
     const lines: string[] = [];
     const logger = pino({ level: 'info' }, { write: (line: string) => lines.push(line) });
@@ -147,7 +187,8 @@ describe('app (no database)', () => {
     expect((await login('203.0.113.99')).status).toBe(429);
   });
 
-  it('R4: /health/db answers 503 when the database is unreachable', async () => {
+  it('R4, B31: /health/db and /api/health/db answer 503 when the database is unreachable', async () => {
+    expect((await request(app).get('/api/health/db')).status).toBe(503);
     const res = await request(app).get('/health/db');
     expect(res.status).toBe(503);
     expect(res.body).toEqual({ status: 'error', db: 'down' });

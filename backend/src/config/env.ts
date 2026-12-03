@@ -24,14 +24,16 @@ const envSchema = z.object({
   DB_USER: z.string().min(1, 'DB_USER is required'),
   DB_PASSWORD: z.string().min(1, 'DB_PASSWORD is required'),
   DB_NAME: z.string().min(1, 'DB_NAME is required'),
-  // Managed Postgres (e.g. Render) needs TLS; the local Docker DB has no certificate.
+  // Managed Postgres (e.g. Neon) needs TLS. The Docker DB (local, and on the VPS inside the stack's
+  // private network) has no certificate.
   DB_SSL: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
 
   // SECURITY: anyone who knows the secret can sign admin tokens. 32+ characters, e.g. `openssl rand -hex 32`.
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters (e.g. openssl rand -hex 32)'),
 
-  // SECURITY (S3): the websites allowed to call the API from a browser, comma-separated, e.g.
-  // "https://harmonysmiles.aelshafey.com". Required in production; unset elsewhere = any origin (local dev).
+  // SECURITY (S3): other websites allowed to call the API from a browser, comma-separated, e.g.
+  // "http://localhost:5500". R18: unset = same-origin only in production (the VPS serves site and API
+  // on one origin), any origin elsewhere (local dev). See createApp().
   CORS_ORIGINS: z
     .string()
     .optional()
@@ -48,9 +50,18 @@ const envSchema = z.object({
   // client IP from X-Forwarded-For, which the rate limits count by. Never set it higher than the real
   // number: anyone could then fake that header and get a fresh limit with every request.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
+
+  // SECURITY (S14): read only by the migrate step, which connects as the schema's owner. When set, it
+  // creates/updates this login role and grants it only what the API needs (db/appRole.ts); the API
+  // itself then connects as it (its own DB_USER). Unset = one role for everything (local dev, tests).
+  DB_APP_USER: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/, 'DB_APP_USER must be a lowercase Postgres role name').optional(),
+  DB_APP_PASSWORD: z.string().min(16, 'DB_APP_PASSWORD must be at least 16 characters').optional(),
 }).superRefine((config, ctx) => {
-  if (config.NODE_ENV === 'production' && !config.CORS_ORIGINS?.length) {
-    ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: 'CORS_ORIGINS is required in production' });
+  if (Boolean(config.DB_APP_USER) !== Boolean(config.DB_APP_PASSWORD)) {
+    ctx.addIssue({ code: 'custom', path: ['DB_APP_USER'], message: 'DB_APP_USER and DB_APP_PASSWORD go together: set both or neither' });
+  }
+  if (config.DB_APP_USER && config.DB_APP_USER === config.DB_USER) {
+    ctx.addIssue({ code: 'custom', path: ['DB_APP_USER'], message: 'DB_APP_USER must differ from DB_USER (the owner that runs migrations)' });
   }
 });
 

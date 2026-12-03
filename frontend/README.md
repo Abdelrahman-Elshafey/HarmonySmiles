@@ -23,6 +23,8 @@ Each admin page loads, in order: `../config.js`, `admin-api.js`, `admin-common.j
 
 ## Running it
 
-Serve the folder with any static server, for example `npx serve frontend`, and open `index.html`. Booking and the admin pages need the API (`backend/`, see the root [CLAUDE.md](../CLAUDE.md)). Point `API_BASE_URL` in `page/config.js` at it, e.g. `http://localhost:3000/api` locally; the API's `CORS_ORIGINS` must allow the site's origin in production.
+Serve the folder with any static server, for example `npx serve frontend -l 5500`, and open `http://localhost:5500`. Booking and the admin pages need the dev API (`npm run dev` in `backend/`, see the root [CLAUDE.md](../CLAUDE.md)): on `http://localhost` pages, `page/config.js` points them at `http://localhost:3000/api`, which allows any origin locally.
+
+Live, the site and the API share one origin (`/api`), and the gateway (`../docker/gateway/Caddyfile`) serves this folder as it is, with a Content-Security-Policy. A new script, stylesheet, font or frame from another site is blocked until its host is added there; prefer putting the file in this folder. The same stack runs locally at https://localhost:8443 ([docs/DEPLOYMENT.md](../docs/DEPLOYMENT.md) §7).
 
 The form checks in the browser are only for a better experience. The API checks every rule itself.

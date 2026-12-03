@@ -1,0 +1,10 @@
+# What `docker build` never copies into the image (the build context is backend/).
+# A smaller context builds faster, and secrets or local junk can't leak into an image.
+node_modules
+dist
+coverage
+*.md
+# SECURITY: never bake secrets into an image. Config comes from the environment at runtime.
+.env
+.env.*
+!.env.example

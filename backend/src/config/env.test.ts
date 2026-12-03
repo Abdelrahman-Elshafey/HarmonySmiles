@@ -41,14 +41,23 @@ describe('parseEnv', () => {
   it('S3: CORS_ORIGINS is a comma-separated list, reduced to bare origins', () => {
     const result = parseEnv({ ...valid, CORS_ORIGINS: 'https://harmonysmiles.aelshafey.com/ , http://localhost:5500' });
     expect(result.data?.CORS_ORIGINS).toEqual(['https://harmonysmiles.aelshafey.com', 'http://localhost:5500']);
-    expect(parseEnv(valid).data?.CORS_ORIGINS).toBeUndefined(); // unset = any origin (local dev)
+    expect(parseEnv(valid).data?.CORS_ORIGINS).toBeUndefined(); // unset: see createApp() (R18)
     expect(parseEnv({ ...valid, CORS_ORIGINS: '' }).data?.CORS_ORIGINS).toBeUndefined(); // as in .env.example
     expect(errors({ ...valid, CORS_ORIGINS: 'harmonysmiles.aelshafey.com' })).toHaveLength(1); // no scheme
   });
 
-  it('S3: production refuses to start without CORS_ORIGINS', () => {
-    expect(errors({ ...valid, NODE_ENV: 'production' })).toEqual(['CORS_ORIGINS: CORS_ORIGINS is required in production']);
-    expect(parseEnv({ ...valid, NODE_ENV: 'production', CORS_ORIGINS: 'https://a.example' }).success).toBe(true);
+  it('R18: production starts without CORS_ORIGINS (same-origin only, see app.test.ts)', () => {
+    expect(parseEnv({ ...valid, NODE_ENV: 'production' }).success).toBe(true);
+  });
+
+  it('S14: DB_APP_USER and DB_APP_PASSWORD come together, and the app role is not the owner', () => {
+    const app = { DB_APP_USER: 'harmonysmiles_app', DB_APP_PASSWORD: 'p'.repeat(16) };
+    expect(parseEnv({ ...valid, ...app }).success).toBe(true);
+    expect(errors({ ...valid, DB_APP_USER: app.DB_APP_USER })).toHaveLength(1);
+    expect(errors({ ...valid, DB_APP_PASSWORD: app.DB_APP_PASSWORD })).toHaveLength(1);
+    expect(errors({ ...valid, ...app, DB_APP_USER: valid.DB_USER })).toHaveLength(1);
+    expect(errors({ ...valid, ...app, DB_APP_USER: 'App; DROP ROLE x' })).toHaveLength(1); // a name, never SQL
+    expect(errors({ ...valid, ...app, DB_APP_PASSWORD: 'short' })).toHaveLength(1);
   });
 
   it('TRUST_PROXY_HOPS defaults to 0 (no proxy) and must be a small whole number', () => {
