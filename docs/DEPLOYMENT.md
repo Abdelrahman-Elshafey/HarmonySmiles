@@ -12,6 +12,8 @@ A **free Render Postgres expires 30 days after it is created**. After a 14-day g
 | **B. Neon free Postgres** | $0 | Doesn't expire. 1 GB per project. Only `DB_*` env vars change (and `DB_SSL=true`). | Scales to zero after 5 min idle (first query is a bit slower). Free tier, so no guarantees for production. |
 | **C. The owner's existing VPS** (UrConnection's, Docker + Caddy + backups already set up) | $0 extra | Full control and the same skills as UrConnection. Backups already exist. | Shares one server with another project. More to run yourself. Needs a (sub)domain. |
 
+> **Updated 2026-12-03:** the server is no longer "UrConnection's". Its ports 80/443 belong to the server's own **edge** (repo `aelshafey-server`), and every project runs as its own independent stack. HarmonySmiles therefore gets its own gateway, network and backups (see MASTER_PLAN Stage 0b and `docs/PROJECTS.md` in that repo); nothing is added to another project's Caddy or backup job.
+
 **Decision (2026-12-02): C, the owner's VPS** (OVH VPS-1: 2 vCores, 4 GB RAM, 40 GB NVMe, daily backup, already runs UrConnection at about 150 MB RAM). Estimated load: ≈350 bytes per appointment, at most about 4,000 appointments a year = **≈1.5 MB/year**, under 50 MB after 10 years. Postgres + the API need about 150–200 MB RAM. Extra cost: **$0**. Domain: `harmonysmiles.aelshafey.com`. The VPS is probably not in Europe: fine for the portfolio phase, revisit for the real-clinic v2. **The Render free DB already expired (2026-12)**, so the Render demo is down until Stage 0b. Everything below documents the old Render setup until Stage 0b replaces it.
 
 ## 2. Render settings that must be right

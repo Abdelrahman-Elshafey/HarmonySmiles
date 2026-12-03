@@ -15,8 +15,9 @@ services:
       POSTGRES_DB: harmonysmiles
     ports:
       # 127.0.0.1 = reachable only from this computer, not from your Wi-Fi network.
-      # Host port 5434: 5432 is the native Windows Postgres, 5433 is UrConnection's Docker one.
-      - "127.0.0.1:5434:5432"
+      # Host port 5435: 5432 is the native Windows Postgres; 5433 and 5434 are other projects' dev
+      # databases (the owner's list of every project's ports: docs/PROJECTS.md in aelshafey-server).
+      - "127.0.0.1:5435:5432"
     volumes:
       # Named volume: the data survives `docker compose down` and container re-creation.
       - pgdata:/var/lib/postgresql

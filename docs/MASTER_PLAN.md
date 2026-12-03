@@ -17,7 +17,7 @@
 | Q3 | Max active (future, Pending or Confirmed) bookings per phone (S1)? | **2.** Stage 6. |
 | Q4 | Admin login (S5)? | **Keep the JWT**, hardened: shorter life (8 h) and a check on each request that the admin still exists. Stage 7. |
 | Q5 | Real patients in production? | **None.** Portfolio project for now; the real clinic comes as v2 later. The Render free DB has already expired (only test data was lost). |
-| Q6 | Where should the DB (and the API) run? | **The owner's existing OVH VPS** (UrConnection's: Docker, Caddy, backups), domain **`harmonysmiles.aelshafey.com`**. About $0 extra, and the data is tiny (≈1.5 MB/year). The VPS is probably not in Europe; that's accepted for the portfolio phase and gets revisited for v2. See [DEPLOYMENT.md §1](DEPLOYMENT.md#1-the-database-problem-decided-q6). Stage 0b. |
+| Q6 | Where should the DB (and the API) run? | **The owner's existing OVH VPS** (then described as UrConnection's; since 2026-12-03 it is the owner's server with its own edge on 80/443, shared by independent projects), domain **`harmonysmiles.aelshafey.com`**. About $0 extra, and the data is tiny (≈1.5 MB/year). The VPS is probably not in Europe; that's accepted for the portfolio phase and gets revisited for v2. See [DEPLOYMENT.md §1](DEPLOYMENT.md#1-the-database-problem-decided-q6). Stage 0b. |
 | Q7 | Git flow? | `origin` = **`Abdelrahman-Elshafey/HarmonySmiles`** (the owner's account, renamed from BoudiHamed). Branch from `origin/dev`; every PR goes **only into `dev` of the owner's repo**. Push only the stage branch, and ask first. Leave `main` and the collaborator's repo (`upstream`, GiovannaMagistrati) alone until the end of the plan. |
 | Q8 | Minimum length of a first or last name (B25)? | **Decided (2026-12-02):** 1 character after trimming (the DB already refuses blank names), in the API and the form. |
 | Q9 | Should the end-of-day sweep write audit rows (B26)? | **Decided (2026-12-02):** yes, one system row per changed appointment (`admin_id` NULL, action `appointment.auto-close`), migration 0005. |
@@ -51,15 +51,18 @@
 - `git rm -r --cached backend/dist`, and add `dist` to `backend/.gitignore`. Render builds it on deploy. Build-guide Parts 01 and 13 updated to match.
 
 ### Stage 0b: Move to the VPS (`stage-00b-vps`). Decided in Q6
-- A Dockerfile for the API, a compose file for the API + Postgres (+ the static frontend) on the VPS, a Caddy site block, and backups added to the VPS's existing backup job. There are no real patients, so no data needs to move.
+- A Dockerfile for the API, and **its own** compose stack on the VPS (`~/apps/harmonysmiles`, compose project `harmonysmiles-prod`): API + Postgres + the static frontend, **no published ports**. A **gateway** (Caddy or nginx on plain HTTP :80: `/api/*` → API, the rest → the static frontend, the security headers) joins the external network `edge-harmonysmiles` with the alias `harmonysmiles-gateway`; the server's edge does HTTPS. In the server repo `aelshafey-server`: a site file and the network (its README, "Adding a project"). There are no real patients, so no data needs to move.
+- **Its own backups:** a `backup` service (daily `pg_dump`) and an `offsite` service with its own R2 bucket `harmonysmiles-backups` and a key scoped to it, like the other projects on the server. Never added to another project's backup job.
+- Names and ports must not clash with the other projects on the server: check `docs/PROJECTS.md` in `aelshafey-server` first (folder, compose project, network, deploy lock, image names, bucket), and add HarmonySmiles there when it goes live.
+- A deploy touches only its own stack (no global `docker image prune` or `docker system prune`: the server is shared).
 - One domain for site and API (`/api/*` → API), so CORS goes away. Update `API_BASE_URL` in the two frontend files.
 - Domain: `harmonysmiles.aelshafey.com` (Cloudflare DNS, like UrConnection). The Render DB has already expired, so the Render setup is retired by this stage.
-- From the third audit pass: **S13** (verify the proxy hop count, and whether Cloudflare proxies the domain, before setting `TRUST_PROXY_HOPS`), **S14** (separate DB roles for migrations and the API), **R13** (the seed built into the image, with a password-reset mode).
+- From the third audit pass: **S13** (`TRUST_PROXY_HOPS=2`: the server's edge + the gateway, DNS-only; the gateway trusts the edge; verify once with a real sign-in), **S14** (separate DB roles for migrations and the API), **R13** (the seed built into the image, with a password-reset mode).
 - Comes after Stage 1, so it ships with tests and CI. **Deferred:** Stages 2–7 went first (the code had to be right before it moves); 0b is the next step towards a live demo.
 
 ### Stage 1: Safety net (`stage-01-tooling`). Fixes T1, T2, T4, S2, D7
 - `npm audit fix`. ESLint, a `typecheck` script, Vitest + Supertest.
-- `backend/docker-compose.yml` with Postgres on 5434 (5433 is UrConnection's), plus `db:up` and a test DB.
+- `backend/docker-compose.yml` with Postgres on 5434 (5433 is UrConnection's), plus `db:up` and a test DB. (Moved to 5435 on 2026-12-03: 5434 belongs to another project.)
 - First tests: one per public and admin route, including tests that **fail today** for B1, B2 and B3. They pass once Stage 4 is done.
 - `.github/workflows/ci.yml`.
 

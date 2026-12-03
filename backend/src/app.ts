@@ -32,12 +32,13 @@ export const createApp = ({
 }: AppOptions = {}): Express => {
   const app = express();
 
-  // Behind Caddy, req.ip would be Caddy's own address; this tells Express how many proxy hops to
-  // trust when reading X-Forwarded-For (0 locally, 1 on the VPS). The rate limits count by req.ip.
+  // Behind proxies, req.ip would be the nearest proxy's address; this tells Express how many proxy
+  // hops to trust when reading X-Forwarded-For (0 locally, 2 on the VPS: the server's edge + this
+  // project's gateway). The rate limits count by req.ip.
   app.set('trust proxy', trustProxyHops);
 
   // SECURITY (S8): protective headers (nosniff, no framing, no X-Powered-By, ...). HSTS is left to
-  // Caddy, which knows whether the site is really on HTTPS.
+  // the server's edge, which does HTTPS.
   app.use(helmet({ strictTransportSecurity: false }));
 
   // One log line per request (method, url, status, time), each with an id. The id is also sent back
@@ -55,7 +56,7 @@ export const createApp = ({
       // Log only what helps debugging. Full headers would repeat on every line and include the token.
       serializers: {
         // R8: req.raw.ip is Express's client IP, which honors 'trust proxy'. remoteAddress would be
-        // the socket's peer: behind Caddy, that's Caddy for every request.
+        // the socket's peer: behind a proxy, that's the proxy for every request.
         req: (req: { id: string; method: string; url: string; raw: Request }) => ({
           id: req.id,
           method: req.method,
