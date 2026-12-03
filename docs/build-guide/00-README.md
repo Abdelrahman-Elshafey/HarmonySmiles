@@ -48,7 +48,7 @@ Read them in order — each one assumes you've done the previous ones.
 | [10](10-admin-crud-appointments-and-patients.md) | Admin CRUD: Appointments & Patients | The dashboard's entire backend surface — list, filter, confirm, cancel, complete, delete |
 | [11](11-seeding-the-first-admin.md) | Seeding the First Admin | The chicken-and-egg problem of "how do you log in before any admin account exists" |
 | [12](12-wiring-the-frontend.md) | Wiring the Frontend | How the plain-HTML booking form and admin dashboard actually call this API |
-| [13](13-deploying-to-render.md) | Deploying to Render | Taking it from your machine to the public internet, and the four ways that silently fails |
+| [13](13-deploying-to-render.md) | Deploying to Render | Taking it from your machine to the public internet, and the four ways that silently fails (Render is retired since Stage 0b's move; kept as a record) |
 | [14](14-tests-lint-and-ci.md) | Tests, Lint and CI | The automatic safety net: Vitest + Supertest, a Docker test DB, frozen clinic time, and GitHub Actions |
 | [15](15-config-logging-and-shutdown.md) | Config, Logging and Shutdown | One validated config file, pino request logs, a DB-aware health check, and stopping without cutting requests off |
 | [16](16-database-migrations.md) | Database Migrations | Replacing the hand-applied `schema.sql` with numbered, checksummed migrations, and letting the database enforce its own rules |
@@ -59,6 +59,7 @@ Read them in order — each one assumes you've done the previous ones.
 | [21](21-qa-review-fixes.md) | QA Review Fixes | `toISOString()` and calendar dates, a lazy rule that must run before writes too, a failing `ROLLBACK`, the client IP in logs, naming columns, and docs that drift |
 | [22](22-audit-log-and-export.md) | Audit Log and Patient Export | An append-only table enforced by a trigger, why a log has no foreign keys, data-modifying CTEs (change + log in one statement), `FOR UPDATE`, and the patient's right of access |
 | [23](23-code-shape.md) | Code Shape | `handle(schema, controller)` and types that come from the schema, no try/catch with Express 5, deriving types from lists, splitting a service, and escaping `LIKE` wildcards |
+| [24](24-third-pass-review-fixes.md) | Third-Pass Review Fixes | `lpad` that cuts, ids checked against the real column type, a sweep that logs once under concurrency (`FOR UPDATE`), DB timeouts and 503, who gets the blame (400 vs 500), logs without patient data, failing closed, and answers that reveal nothing |
 
 ## A note on "why," repeated throughout
 

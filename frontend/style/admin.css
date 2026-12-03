@@ -115,3 +115,9 @@
   flex: 1;
   min-width: 0;
 }
+
+/* B24: the patient's notes under the visit reason, keeping the line breaks they typed. */
+.appointment-notes {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

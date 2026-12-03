@@ -8,8 +8,6 @@ import { env } from '../config/env.js';
  */
 export const logger = pino({
   level: env.NODE_ENV === 'test' ? 'silent' : env.LOG_LEVEL,
-  // SECURITY: never write admin tokens into the logs.
-  redact: ['req.headers.authorization'],
   // pino-pretty runs in a worker thread and is a dev dependency: only in development.
   ...(env.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty', options: { colorize: true } } } : {}),
 });

@@ -40,10 +40,13 @@ describe('generateAvailableSlots', () => {
     expect(slots).toHaveLength(14);
   });
 
-  it('today: leaves out slots that already started (clinic time, 12:10 Zurich)', () => {
-    setNow('2026-03-02T11:10:00Z'); // 12:10 in Zurich
-    const slots = generateAvailableSlots('2026-03-02', []);
+  it('B28: today, only slots at least 1 hour away (clinic time, 12:10 Zurich)', () => {
+    setNow('2026-03-02T11:10:00Z'); // 12:10 in Zurich: 12:30 and 13:00 are too soon
+    expect(generateAvailableSlots('2026-03-02', [])[0]).toBe('13:30:00');
+  });
 
-    expect(slots[0]).toBe('12:30:00');
+  it('B28: exactly 1 hour of notice is enough (09:00 -> the 10:00 slot)', () => {
+    setNow(MONDAY_9AM_ZURICH);
+    expect(generateAvailableSlots('2026-03-02', [])[0]).toBe('10:00:00');
   });
 });

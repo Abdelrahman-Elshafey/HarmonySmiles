@@ -1,5 +1,7 @@
 # Part 12 — Wiring the Frontend
 
+> **Since Part 24** `API_BASE_URL` is set once, in `page/config.js`, and the admin pages share their helpers (errors, badges, dates) through `admin-common.js`. Names need 1 character, not 3.
+
 This part is shorter than the others on purpose — this guide's focus is the backend and database, where almost all of the real engineering decisions in this project live. The frontend is deliberately simple: plain HTML, CSS, and vanilla JavaScript, no framework, no bundler, no build step at all. But it's worth understanding *how* something this simple correctly talks to a real, authenticated API, because the patterns here — even without a framework — are the same ones you'd reach for in a much larger frontend.
 
 ## Why no framework, no build step

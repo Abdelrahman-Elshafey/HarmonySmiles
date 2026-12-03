@@ -1,41 +1,8 @@
-const STATUS_BADGE_CLASS = {
-  Pending: "bg-warning text-dark",
-  Confirmed: "bg-success",
-  Cancelled: "bg-secondary",
-  Completed: "bg-primary",
-  NoShow: "bg-dark",
-};
-
 const tbody = document.getElementById("appointmentsBody");
-const errorBox = document.getElementById("dashboardError");
 const filterForm = document.getElementById("filterForm");
 const statusFilter = document.getElementById("statusFilter");
 const searchFilter = document.getElementById("searchFilter");
 const dateRangeFilter = document.getElementById("dateRangeFilter");
-
-function showError(message) {
-  errorBox.textContent = message;
-  errorBox.classList.remove("d-none");
-}
-
-function hideError() {
-  errorBox.classList.add("d-none");
-}
-
-// appointment_date is a plain 'YYYY-MM-DD' calendar date. new Date('YYYY-MM-DD') reads it as UTC
-// midnight, so format it in UTC too: it never shifts a day in the viewer's own time zone.
-function formatDate(dateString) {
-  return new Date(dateString).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
-
-function formatTime(timeString) {
-  return timeString.slice(0, 5);
-}
 
 // UX-only approximation (browser-local clock vs. the clinic's own timezone) used to
 // disable the Complete button early; the backend is the real enforcement boundary.
@@ -64,8 +31,8 @@ function renderRows(appointments) {
         </td>
                 <td>${escapeHtml(appointment.phone)}</td>
         <td>${escapeHtml(appointment.medical_record_number)}</td>
-        <td>${appointment.visit_reason ? escapeHtml(appointment.visit_reason) : "—"}</td>
-        <td><span class="badge ${STATUS_BADGE_CLASS[appointment.status] || "bg-secondary"}">${escapeHtml(appointment.status)}</span></td>
+        <td>${visitDetails(appointment)}</td>
+        <td>${statusBadge(appointment.status)}</td>
         <td class="text-end">
           <select class="form-select form-select-sm d-inline-block w-auto" data-action-select>
             <option value="" selected disabled>Actions…</option>

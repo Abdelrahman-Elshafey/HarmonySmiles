@@ -1,6 +1,6 @@
 # Part 08 — Admin Authentication
 
-> **Since Part 20** tokens last 8 hours instead of a day, and `verifyToken` checks the payload's shape with zod instead of trusting `as jwtPayload`. This part shows the first version.
+> **Since Part 20** tokens last 8 hours instead of a day, and `verifyToken` checks the payload's shape with zod instead of trusting `as jwtPayload`. Since **Part 24**, `jwtPayload` is `AdminIdentity`, derived from the payload schema, and the dummy hash is computed at startup from `BCRYPT_ROUNDS`. This part shows the first version.
 
 Everything so far has been public — anyone can book an appointment or check available slots, and that's correct; a booking page shouldn't require a login. Starting now, you're building the other half of this app: a dashboard only clinic staff should be able to use. That means you need a real answer to "how does the server know this request is really from a logged-in admin, and not just anyone who found the URL."
 

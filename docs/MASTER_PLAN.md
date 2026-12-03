@@ -4,7 +4,7 @@
 **Scope:** `backend/` and the database. The frontend stays as it is until a later pass, so every stage below keeps the current API responses (`{ success, message, data }`) and routes working for the existing pages.
 **How to use this file:** do the stages **in order**, with **one branch and one PR per stage** (`stage-01-tooling`, …). Each stage ends in something you can run and see working. When a stage is done, tick it in the [progress table](#progress) and note anything surprising.
 
-**Status (2026-12-02):** the owner has answered Q1–Q7. **This is a portfolio project for now.** A real-clinic **v2** is planned in a few months and will revisit hosting location, the domain and data protection. Hosting moves to the owner's VPS at `harmonysmiles.aelshafey.com` (Q6). The Render free DB has **already expired**, so the live demo is down until Stage 0b.
+**Status (2026-12-02):** the owner has answered Q1–Q7. Q8–Q14 come from the third audit pass; the owner took the recommended answer for each. **This is a portfolio project for now.** A real-clinic **v2** is planned in a few months and will revisit hosting location, the domain and data protection. Hosting moves to the owner's VPS at `harmonysmiles.aelshafey.com` (Q6). The Render free DB has **already expired**, so the live demo is down until Stage 0b.
 
 ---
 
@@ -19,6 +19,13 @@
 | Q5 | Real patients in production? | **None.** Portfolio project for now; the real clinic comes as v2 later. The Render free DB has already expired (only test data was lost). |
 | Q6 | Where should the DB (and the API) run? | **The owner's existing OVH VPS** (UrConnection's: Docker, Caddy, backups), domain **`harmonysmiles.aelshafey.com`**. About $0 extra, and the data is tiny (≈1.5 MB/year). The VPS is probably not in Europe; that's accepted for the portfolio phase and gets revisited for v2. See [DEPLOYMENT.md §1](DEPLOYMENT.md#1-the-database-problem-decided-q6). Stage 0b. |
 | Q7 | Git flow? | `origin` = **`Abdelrahman-Elshafey/HarmonySmiles`** (the owner's account, renamed from BoudiHamed). Branch from `origin/dev`; every PR goes **only into `dev` of the owner's repo**. Push only the stage branch, and ask first. Leave `main` and the collaborator's repo (`upstream`, GiovannaMagistrati) alone until the end of the plan. |
+| Q8 | Minimum length of a first or last name (B25)? | **Decided (2026-12-02):** 1 character after trimming (the DB already refuses blank names), in the API and the form. |
+| Q9 | Should the end-of-day sweep write audit rows (B26)? | **Decided (2026-12-02):** yes, one system row per changed appointment (`admin_id` NULL, action `appointment.auto-close`), migration 0005. |
+| Q10 | Minimum notice between booking and the appointment (B28)? | **Decided (2026-12-02):** 1 hour, one constant used by the slots and the validator. |
+| Q11 | A returning patient books with a different email (S12)? | **Decided (2026-12-02):** keep the stored email (an admin edit comes in v2). This reverses Stage 4's "a new email updates the old one". |
+| Q12 | The message when a phone has reached its 2 bookings (S19)? | **Decided (2026-12-02):** a neutral "Please call the clinic to book another appointment." |
+| Q13 | Endpoints no page uses (D11)? | **Decided (2026-12-02):** keep `GET /admin/audit-log` (an nFADP tool; a page in v2), remove `GET /admin/appointments/:id`. |
+| Q14 | Unused and misnamed frontend files (T7)? | **Decided (2026-12-02):** delete `nav-bar.html`, `footer.html` and the 5 unused images now, and rewrite `frontend/README.md`. Renames and image compression wait for the frontend pass (they're the collaborator's files). |
 
 ## 2. Decisions taken (from UrConnection, adapted)
 
@@ -47,6 +54,7 @@
 - A Dockerfile for the API, a compose file for the API + Postgres (+ the static frontend) on the VPS, a Caddy site block, and backups added to the VPS's existing backup job. There are no real patients, so no data needs to move.
 - One domain for site and API (`/api/*` → API), so CORS goes away. Update `API_BASE_URL` in the two frontend files.
 - Domain: `harmonysmiles.aelshafey.com` (Cloudflare DNS, like UrConnection). The Render DB has already expired, so the Render setup is retired by this stage.
+- From the third audit pass: **S13** (verify the proxy hop count, and whether Cloudflare proxies the domain, before setting `TRUST_PROXY_HOPS`), **S14** (separate DB roles for migrations and the API), **R13** (the seed built into the image, with a password-reset mode).
 - Comes after Stage 1, so it ships with tests and CI. **Deferred:** Stages 2–7 went first (the code had to be right before it moves); 0b is the next step towards a live demo.
 
 ### Stage 1: Safety net (`stage-01-tooling`). Fixes T1, T2, T4, S2, D7
@@ -91,6 +99,16 @@
 - Derived types, typed controller input, no try/catch boilerplate, a smaller appointment service, escaped `ILIKE` searches.
 - **Owner's choices (2026-12-02):** split the appointment service but keep the folders (no `modules/` layout), and `handle(schema, controller)` instead of `validate()`.
 
+### Stage 10: Third-pass review fixes (`stage-10-review`). Fixes B21–B28, S12, S15–S19, R11, R12, D8–D11, T6–T8
+Like Stage 7b, it also touches the admin and booking scripts where a fix needs it (B24, B25, S17, D10). Every behavior change gets a test first. In this order:
+1. **The two verified bugs:** B21 (MRN truncation after patient 9999) and B22 (ids out of range → 500). Small, and B21 is the one that breaks bookings.
+2. **Hardening that needs no decision:** B23 (export runs the sweep), B27 (400 only for client-input constraints), S15 (no queries or `detail` in logs), S16 (`no-store`), S17 (profile id checked), S18 (`NODE_ENV` fails closed), R11 (DB timeouts), R12 (Node version pinned).
+3. **After Q8–Q13:** B25 (name length), B26 (sweep audit rows, migration 0005), B28 (minimum notice), S12 (email kept), S19 (neutral cap message), D11 (endpoints).
+4. **B24:** appointment notes shown in the admin pages.
+5. **Clean-up:** D8, D9, D10, T6, T7 (Q14), T8.
+
+Not in this stage: S13, S14 and R13 go to **Stage 0b** (they're about the VPS setup). B29 (holidays and closures), R14, R15, R16 and S20 wait for **v2**.
+
 ## 4. Ground rules for every stage
 1. `git fetch origin`, then branch `stage-XX-name` from `origin/dev`. Keep the PR small. Merge only when lint, typecheck, test and build pass (from Stage 1 on).
 2. **No secrets in git.** Commit `backend/.env.example` and never `.env`.
@@ -105,7 +123,7 @@
 
 | Stage | Status | Notes |
 |---|---|---|
-| 0 Docs and conventions | done (2026-12-02), not pushed yet | Audit, plan, CLAUDE.md, docs/ARCHITECTURE.md, docs/DEPLOYMENT.md, `.agents/rules/`; `dist/` untracked. Dropped Kysely from the plan (the spec says no ORM). |
+| 0 Docs and conventions | done (2026-12-02), on `stage-00-docs` | Audit, plan, CLAUDE.md, docs/ARCHITECTURE.md, docs/DEPLOYMENT.md, `.agents/rules/`; `dist/` untracked. Dropped Kysely from the plan (the spec says no ORM). |
 | 0b Move to the VPS | – | decided 2026-12-02 |
 | 1 Safety net | done (2026-12-02), on `stage-01-tooling` | `npm audit fix` (zod 4.6.7, body-parser, qs, proxy-addr: 0 vulnerabilities). ESLint 10, Vitest 5 + Supertest, `typecheck` / `test` / `test:db` / `db:*` scripts, `tsconfig.build.json` (tests stay out of `dist/`; declaration files dropped, nothing used them), Docker Postgres on **5434**, CI workflow. 29 fast + 16 DB tests; the known bugs are `it.fails` tests (B1–B4, B6, B14), and they flip when fixed. Tests freeze clinic time and pass in UTC, Los Angeles and Tokyo time zones. npm 11 skips install scripts: bcrypt (prebuilt binaries) and esbuild work anyway. New build-guide Part 14. |
 | 2 Config and reliability | done (2026-12-02), on `stage-02-config` | `config/env.ts` validates every var at startup and lists every problem (JWT_SECRET ≥ 32 characters; dotenv removed in favor of `process.loadEnvFile`). pino + pino-http: one line per request with an `X-Request-Id`, trimmed serializers (no headers or tokens), pretty in dev, silent in tests, health checks not logged. Pool errors are logged instead of exiting. `/health/db` (503 when the DB is down). `createShutdown()` with a 10 s forced exit; its test caught the timer not being cancelled after a clean exit. JSON 404 + body-parser 4xx kept (B14). `seed.ts`: admin password 12+ characters and at most 72 bytes. 42 fast + 17 DB tests. Build-guide Part 15. |
@@ -117,3 +135,4 @@
 | 7b QA review fixes | done (2026-12-02), on `stage-07b-review` | B18: status changes run the end-of-day sweep first (a PATCH answered 200 or 409 depending on an earlier read). R9: `withTransaction` keeps the real error when `ROLLBACK` fails and destroys the dead client. R10: R9's test failed in CI (Linux only) and exposed a crash: a connection dropping mid-transaction emitted an unheard `'error'` and killed the process; `withTransaction` now listens while it holds the client (verified on Linux in a `node:24` container). R8: request logs show `req.ip`, not the proxy's address (`createApp({ logger })` lets a test read the lines). S11: admin responses name their columns. Frontend: the date window in clinic time instead of `toISOString()` (B17: the last bookable day couldn't be picked), the phone normalized like the API (B19), expired tokens dropped (B20). T5: stale docs. Stage 7's doc commit (`487cd61`) missed PR #13 and is cherry-picked here. 66 fast + 55 DB tests. Build-guide Part 21. |
 | 8 Production data | done (2026-12-02), on `stage-08-data` | Scope chosen by the owner: audit log + export (deletion, S4, backups, EU hosting → v2). Migration `0004_admin_audit_log`: no foreign keys (the log outlives what it mentions), username copied, `check_audit_action` + `check_audit_target`, an append-only trigger (`UPDATE`/`DELETE` raise `P0001`; `TRUNCATE` still works for tests). Status changes and deletes write their log row in **one statement** (data-modifying CTE: `previous` with `FOR UPDATE` for the from-status, `updated`, `logged`), so a change can't happen without its record and a refused one logs nothing. Export: one transaction (patient as stored with `birth_year`, every appointment, the log row; `exported_at` = the log row's time). `GET /admin/audit-log` (newest first, `patient_id`/`appointment_id` filters, `limit` ≤ 500). `APPOINTMENT_FIELDS` moved to `constants/`. Frontend: Export data button (downloads JSON). 66 fast + 65 DB tests. Build-guide Part 22. |
 | 9 Code shape | done (2026-12-02), on `stage-09-code-shape` | `handle(schema, fn)` + `Handler<typeof schema>` replace `validate()`: controllers get the parsed input as an argument, with no casts and no try/catch; a wrong schema/controller pairing doesn't compile (checked). It caught real drift: the hand-written `CreateAppointmentDTO` (`email?: string`) didn't match the schema's output, so it's now derived from the schema. The four status controllers come from one `statusAction()` factory. `appointment.service.ts` split into `booking.service.ts` and `appointmentAdmin.service.ts` (`git mv` keeps the history). `AppointmentStatus`/`DateRangePreset` derived from their lists; unused DTOs deleted. S10: `containsPattern()` escapes `%`, `_` and `\` (test first: `%` used to return every patient). 71 fast + 66 DB tests. Build-guide Part 23. |
+| 10 Third-pass review fixes | done (2026-12-03), on `stage-10-review` | A third audit pass after Stage 9 found B21–B29, S12–S20, R11–R16, D8–D11 and T6–T8; B21 and B22 were reproduced on Postgres first. Fixed in the planned order, with the owner's Q8–Q14. B21: MRN padded to at least 4 digits (`lpad` cut ids ≥ 10000, so bookings would have failed). B22: `dbId()`. Migration `0005_audit_system_rows`: nullable actor only for `appointment.auto-close` (`check_audit_actor`); the sweep is one CTE with `FOR UPDATE`, so two dashboards at once log each change once (tested with `Promise.all`). R11: pool timeouts, a timeout is a 503 (`migrate.ts` opts out). B27: 400 only for `CLIENT_INPUT_CHECKS`. S15–S19, R12, B23–B25, B28 (1 h notice, one `isTooLateToBook()`), S12 (no-op `DO UPDATE`, not `DO NOTHING`, which returns no id). D11: `GET /admin/appointments/:id` removed. Frontend: notes shown, `config.js`, shared helpers, profile id checked, unused files deleted (T7 partly: renames wait for the frontend pass). Docs: folder-level file map, "Since Part NN" notes. 81 fast + 74 DB tests. Build-guide Part 24. |

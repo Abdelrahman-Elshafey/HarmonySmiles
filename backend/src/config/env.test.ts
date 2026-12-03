@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseEnv } from './env.js';
 
 const valid = {
+  NODE_ENV: 'development',
   DB_HOST: 'localhost',
   DB_USER: 'harmonysmiles',
   DB_PASSWORD: 'secret',
@@ -54,6 +55,12 @@ describe('parseEnv', () => {
     expect(parseEnv(valid).data?.TRUST_PROXY_HOPS).toBe(0);
     expect(parseEnv({ ...valid, TRUST_PROXY_HOPS: '1' }).data?.TRUST_PROXY_HOPS).toBe(1);
     expect(errors({ ...valid, TRUST_PROXY_HOPS: 'yes' })).toHaveLength(1);
+  });
+
+  it('S18: NODE_ENV is required: a forgotten one must not quietly mean development', () => {
+    expect(errors({ ...valid, NODE_ENV: undefined })).toEqual([
+      'NODE_ENV: NODE_ENV is required: development, test or production',
+    ]);
   });
 
   it('refuses a typo in DB_SSL or NODE_ENV instead of guessing', () => {

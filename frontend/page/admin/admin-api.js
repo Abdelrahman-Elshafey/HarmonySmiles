@@ -1,4 +1,3 @@
-const API_BASE_URL = 'https://harmonysmiles.onrender.com/api';
 const TOKEN_KEY = 'hs_admin_token';
 
 // The token's own expiry (`exp`, seconds since 1970), read without verifying the signature: only the

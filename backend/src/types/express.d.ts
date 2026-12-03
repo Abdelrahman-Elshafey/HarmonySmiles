@@ -1,9 +1,9 @@
-import { jwtPayload } from './auth.types.js';
+import type { AdminIdentity } from './auth.types.js';
 
 declare global {
   namespace Express {
     interface Request {
-      admin?: jwtPayload;
+      admin?: AdminIdentity;
     }
   }
 }

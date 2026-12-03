@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { login } from '../controllers/auth.controller.js';
 import {
   listAppointments,
-  getAppointmentById,
   confirmAppointment,
   cancelAppointment,
   completeAppointment,
@@ -29,6 +28,13 @@ import { MINUTE, limitRequests } from '../middlewares/rateLimit.middleware.js';
 export const createAdminRouter = (): Router => {
   const router = Router();
 
+  // SECURITY (S16): every admin answer holds patient data or a token. no-store keeps it out of the
+  // browser's cache, e.g. on a shared computer at the reception desk.
+  router.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+
   // SECURITY (S1): slows down password guessing. Only failed attempts count, so an admin
   // who logs in correctly is never locked out; 10 wrong passwords per 15 minutes per IP.
   const loginLimit = limitRequests({
@@ -44,7 +50,6 @@ export const createAdminRouter = (): Router => {
   router.use(authMiddleware);
 
   router.get('/appointments', handle(listAppointmentsSchema, listAppointments));
-  router.get('/appointments/:id', handle(appointmentIdParamSchema, getAppointmentById));
   router.patch('/appointments/:id/confirm', handle(appointmentIdParamSchema, confirmAppointment));
   router.patch('/appointments/:id/cancel', handle(appointmentIdParamSchema, cancelAppointment));
   router.patch('/appointments/:id/complete', handle(appointmentIdParamSchema, completeAppointment));

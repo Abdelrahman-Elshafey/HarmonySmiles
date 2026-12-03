@@ -10,7 +10,6 @@ import type {
 import {
   changeAppointmentStatus,
   deleteAppointmentService,
-  getAppointmentByIdService,
   listAppointmentsByPatientIdService,
   listAppointmentsService,
   type StatusAction,
@@ -18,14 +17,14 @@ import {
 import { listAuditLogService } from '../services/audit.service.js';
 import { exportPatientService, getPatientByIdService, listPatientsService } from '../services/patient.service.js';
 import type { PatientProfile } from '../types/appointment.types.js';
-import type { AdminActor } from '../types/audit.types.js';
+import type { AdminIdentity } from '../types/auth.types.js';
 
 // Controllers only translate HTTP: validated input in (handle()), a service call, JSON out.
 // Errors need no try/catch: Express 5 forwards a rejected promise to errorMiddleware.
 
 // Who is acting, for the audit log. authMiddleware always sets req.admin on these routes, so a
 // missing one is a server bug (500), not the client's fault.
-const actorOf = (req: Request): AdminActor => {
+const actorOf = (req: Request): AdminIdentity => {
   if (!req.admin) throw new Error('req.admin missing on a protected route');
   return req.admin;
 };
@@ -55,13 +54,6 @@ export const getPatientProfile: Handler<typeof patientIdParamSchema> = async ({ 
   const profile: PatientProfile = { patient, upcomingAppointments: upcoming, pastAppointments: past };
 
   res.status(200).json({ success: true, data: profile });
-};
-
-/** Get a single appointment by id (admin-facing) */
-export const getAppointmentById: Handler<typeof appointmentIdParamSchema> = async ({ params }, _req, res) => {
-  const appointment = await getAppointmentByIdService(params.id);
-
-  res.status(200).json({ success: true, data: appointment });
 };
 
 // The four status actions differ only in the action and the message: one factory builds them.

@@ -2,26 +2,29 @@ import bcrypt from 'bcrypt';
 import { query } from '../config/db.js';
 import { signToken } from '../utils/jwt.js';
 import { AppError } from '../utils/AppError.js';
-import { loginInput, loginResponse } from '../types/auth.types.js';
-import { Admin, AdminWithPassword } from '../types/admin.types.js';
+import type { AdminIdentity, LoginInput, LoginResult } from '../types/auth.types.js';
+import type { AdminWithPassword } from '../types/admin.types.js';
 
 /** The admin a token belongs to, or undefined if they were deleted since it was issued. */
-export const findAdminByIdService = async (id: number): Promise<Admin | undefined> => {
-  const res = await query<Admin>('SELECT id, username, created_at FROM admins WHERE id = $1', [id]);
+export const findAdminByIdService = async (id: number): Promise<{ id: number; username: string } | undefined> => {
+  const res = await query<{ id: number; username: string }>('SELECT id, username FROM admins WHERE id = $1', [id]);
   return res.rows[0];
 };
 
-// Precomputed hash of an arbitrary password, compared against on a "no such user" login attempt
-// so that path takes the same ~bcrypt-compare time as a real "wrong password" attempt — otherwise
-// the faster response for an unknown username leaks which usernames exist via a timing side-channel.
-const DUMMY_PASSWORD_HASH = '$2b$10$42q6H/XUCvNMGlyuPcCmKOdB2hvF0oCzVdVz8bCRK1Vn5CCdfkquu';
+// bcrypt's cost, for the seed's hashes and the dummy below alike (D9).
+export const BCRYPT_ROUNDS = 10;
 
-export const loginService = async (input: loginInput): Promise<loginResponse> => {
-  const adminRes = await query(
+// Compared against on a "no such user" login, so that path takes as long as a real "wrong password"
+// one: a faster answer would reveal which usernames exist. Hashed here with BCRYPT_ROUNDS, so it
+// can't fall out of step with the seed's cost (a different cost would take a different time).
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('no-such-admin', BCRYPT_ROUNDS);
+
+export const loginService = async (input: LoginInput): Promise<LoginResult> => {
+  const adminRes = await query<AdminWithPassword>(
     'SELECT id, username, password_hash, created_at FROM admins WHERE username = $1 LIMIT 1',
     [input.username]
   );
-  const [admin] = adminRes.rows as AdminWithPassword[];
+  const [admin] = adminRes.rows;
 
   // Same error for "no such user" and "wrong password" so we never reveal which one was wrong.
   const passwordMatches = await bcrypt.compare(input.password, admin?.password_hash ?? DUMMY_PASSWORD_HASH);
@@ -29,12 +32,10 @@ export const loginService = async (input: loginInput): Promise<loginResponse> =>
     throw new AppError('Invalid username or password', 401);
   }
 
-  const token = signToken({ adminId: admin.id, username: admin.username });
+  const identity: AdminIdentity = { adminId: admin.id, username: admin.username };
 
   return {
-    success: true,
-    message: 'Logged in successfully',
-    token,
+    token: signToken(identity),
     admin: { id: admin.id, username: admin.username, created_at: admin.created_at },
   };
 };

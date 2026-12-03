@@ -12,6 +12,26 @@ const REJECTED_VALUE_MESSAGES: Record<string, string> = {
   '22008': 'Invalid date or time', // datetime_field_overflow (e.g. 31 February)
 };
 
+// B27: only these CHECKs guard values a client sends. Any other CHECK (e.g. check_audit_action)
+// guards values the server writes itself, so breaking it is a server bug: a 500, not "your fault".
+const CLIENT_INPUT_CHECKS = new Set([
+  'check_appointment_slot', 'check_phone_format', 'check_birth_year', 'check_names_not_blank',
+  'check_email_not_empty', 'check_gender',
+]);
+
+const isRejectedClientValue = (error: DatabaseError): boolean =>
+  error.code === '23514' ? CLIENT_INPUT_CHECKS.has(error.constraint ?? '') : Boolean(error.code && REJECTED_VALUE_MESSAGES[error.code]);
+
+// R11: the DB timeouts (db.ts) end a stuck statement with one of these. Nothing is broken: try again.
+const BUSY_CODES = new Set(['57014', '55P03']); // query_canceled (statement_timeout), lock_not_available (lock_timeout)
+
+// S15: a DatabaseError's `detail` repeats the row's values ("Key (phone)=(+4179…)"), and `where`/`query`
+// can too. Log what identifies the failure, never the patient data behind it.
+const forLog = (error: unknown): unknown =>
+  error instanceof DatabaseError
+    ? { type: 'DatabaseError', message: error.message, code: error.code, constraint: error.constraint, table: error.table, stack: error.stack }
+    : error;
+
 // Errors thrown by express.json() (via the http-errors package) carry their own HTTP status.
 interface HttpClientError {
   status: number;
@@ -48,10 +68,16 @@ export const errorMiddleware = (error: unknown, req: Request, res: Response, _ne
     return;
   }
 
-  if (error instanceof DatabaseError && error.code && REJECTED_VALUE_MESSAGES[error.code]) {
+  if (error instanceof DatabaseError && error.code && isRejectedClientValue(error)) {
     // warn, not error: worth seeing (the API's validation missed it), but not a server bug.
     req.log.warn({ code: error.code, constraint: error.constraint }, 'database rejected a value');
     res.status(400).json({ success: false, message: REJECTED_VALUE_MESSAGES[error.code] });
+    return;
+  }
+
+  if (error instanceof DatabaseError && error.code && BUSY_CODES.has(error.code)) {
+    req.log.warn({ code: error.code }, 'database timeout');
+    res.status(503).json({ success: false, message: 'The server is busy. Please try again in a moment.' });
     return;
   }
 
@@ -64,6 +90,6 @@ export const errorMiddleware = (error: unknown, req: Request, res: Response, _ne
   }
 
   // Unexpected: log everything server-side (with the request id), send nothing internal to the client.
-  req.log.error({ err: error }, 'unhandled error');
+  req.log.error({ err: forLog(error) }, 'unhandled error');
   res.status(500).json({ success: false, message: 'Internal server error' });
 };

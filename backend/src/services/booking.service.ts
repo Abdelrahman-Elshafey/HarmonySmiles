@@ -2,6 +2,7 @@
 // in appointmentAdmin.service.ts.
 import { DatabaseError, type PoolClient } from 'pg';
 import { query, withTransaction } from '../config/db.js';
+import { ACTIVE_STATUSES } from '../constants/appointment.constants.js';
 import type { BookingConfirmation, CreateAppointmentDTO } from '../types/appointment.types.js';
 import { AppError } from '../utils/AppError.js';
 import { getClinicNow, getClinicNowDateTime } from '../utils/clinicTime.js';
@@ -9,17 +10,21 @@ import { generateAvailableSlots } from '../utils/generateSlots.js';
 
 // Who a booking belongs to (Q1): same phone + first name + last name + birth year = the same patient
 // (names compared case-insensitively), otherwise a new patient. One statement does both cases:
-// INSERT, or on conflict with unique_patient_identity, UPDATE. Either way RETURNING gives the id,
-// and concurrent bookings by the same new patient can't create two rows.
+// INSERT, or on conflict with unique_patient_identity, a no-op UPDATE (DO NOTHING would return no
+// row). Either way RETURNING gives the id, and concurrent bookings by one new patient can't create two rows.
+// S12 (Q11): a returning patient's stored data is never changed by a booking: the identity isn't a
+// secret, so anyone could otherwise replace a patient's email. Changing it is an admin's job (v2).
+// B21: lpad() also *cuts* longer text to the given length (id 10000 became '1000', a duplicate MRN),
+// so pad to at least 4 digits but never fewer than the id has.
 const UPSERT_PATIENT_SQL = `
   INSERT INTO patients (id, medical_record_number, first_name, last_name, phone, birth_year, gender, email)
   VALUES (
     nextval('patients_id_seq'),
-    'HS-' || $7::text || '-' || lpad(currval('patients_id_seq')::text, 4, '0'),
+    'HS-' || $7::text || '-' || lpad(currval('patients_id_seq')::text, greatest(4, length(currval('patients_id_seq')::text)), '0'),
     $1, $2, $3, $4, $5, $6
   )
   ON CONFLICT (phone, lower(first_name), lower(last_name), birth_year)
-  DO UPDATE SET email = COALESCE(EXCLUDED.email, patients.email)
+  DO UPDATE SET email = patients.email
   RETURNING id
 `;
 
@@ -42,14 +47,15 @@ const assertBookingCapNotReached = async (client: PoolClient, phone: string): Pr
      FROM appointments a
      JOIN patients p ON p.id = a.patient_id
      WHERE p.phone = $1
-       AND a.status IN ('Pending', 'Confirmed')
+       AND a.status = ANY($4::text[])
        AND (a.appointment_date > $2 OR (a.appointment_date = $2 AND a.appointment_time > $3))`,
-    [phone, date, time]
+    [phone, date, time, ACTIVE_STATUSES]
   );
 
   if ((result.rows[0]?.upcoming ?? 0) >= MAX_UPCOMING_BOOKINGS_PER_PHONE) {
     throw new AppError(
-      `This phone number already has ${MAX_UPCOMING_BOOKINGS_PER_PHONE} upcoming appointments. Please call the clinic to book another one.`,
+      // S19 (Q12): neutral. Naming the cap would tell anyone that this phone has upcoming visits.
+      'We could not book this appointment online. Please call the clinic to book it.',
       409
     );
   }
@@ -60,7 +66,6 @@ export const createAppointmentService = async (data: CreateAppointmentDTO): Prom
     return await withTransaction(async (client) => {
       await assertBookingCapNotReached(client, data.phone);
 
-      // A returning patient who gives an email updates it; one who leaves it empty keeps the old one.
       // The MRN year is the clinic's year, not the DB server's (B11: UTC is still last year on 1 Jan at 00:30 in Zurich).
       const patientRes = await client.query<{ id: number }>(UPSERT_PATIENT_SQL, [
         data.first_name,
@@ -103,8 +108,8 @@ export const createAppointmentService = async (data: CreateAppointmentDTO): Prom
 
 export const getAvailableSlotsService = async (date: string): Promise<string[]> => {
   const bookedRes = await query<{ appointment_time: string }>(
-    `SELECT appointment_time FROM appointments WHERE appointment_date = $1 AND status IN ('Pending', 'Confirmed')`,
-    [date]
+    `SELECT appointment_time FROM appointments WHERE appointment_date = $1 AND status = ANY($2::text[])`,
+    [date, ACTIVE_STATUSES]
   );
 
   const bookedTimes = bookedRes.rows.map((row) => row.appointment_time);

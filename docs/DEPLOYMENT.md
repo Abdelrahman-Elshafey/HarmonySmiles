@@ -16,12 +16,12 @@ A **free Render Postgres expires 30 days after it is created**. After a 14-day g
 
 ## 2. Render settings that must be right
 - **Root Directory** set per service: `backend` (Web Service) and `frontend` (Static Site). There's no root `package.json`, so an empty Root Directory fails the build at once.
-- **Web Service**: Build Command `npm install && npm run build`, Start Command `npm start`. `dist/` is not in git; the build creates it on every deploy. **Since Stage 3 the schema comes from migrations**: run `node dist/db/migrate.js` before `npm start` (e.g. Start Command `node dist/db/migrate.js && npm start`). It applies only what's new, and is safe to run on every deploy.
-- **Static Site**: empty Build Command, Publish Directory `.` (`index.html` sits directly in `frontend/`). No env vars: `API_BASE_URL` is hard-coded in `bookappointment.js` and `admin-api.js`.
+- **Web Service**: Build Command `npm ci --include=dev && npm run build` (`npm ci` installs exactly the lockfile, like CI; `--include=dev` because `NODE_ENV=production` makes npm skip the devDependencies the build needs, TypeScript included), Start Command `npm start`. `dist/` is not in git; the build creates it on every deploy. **Since Stage 3 the schema comes from migrations**: run `node dist/db/migrate.js` before `npm start` (e.g. Start Command `node dist/db/migrate.js && npm start`). It applies only what's new, and is safe to run on every deploy.
+- **Static Site**: empty Build Command, Publish Directory `.` (`index.html` sits directly in `frontend/`). No env vars: `API_BASE_URL` is set in `page/config.js`.
 - **Health Check Path**: `/health`.
 
 ## 3. Backend env vars (Render → Web Service → Environment)
-`.env` never reaches Render, so add each var by hand: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSL=true` (required for managed Postgres; local dev doesn't need it, so it's easy to forget), `JWT_SECRET` (32+ characters), `NODE_ENV=production` (JSON logs), `CORS_ORIGINS` (the frontend's address, e.g. `https://harmonysmiles.aelshafey.com`; **required in production**) and `TRUST_PROXY_HOPS=1` (one proxy in front of the API: Render's, or Caddy on the VPS; without it every visitor shares one rate limit). A missing or invalid var stops the server at startup, and the log lists each problem (`config/env.ts`).
+`.env` never reaches Render, so add each var by hand: `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_SSL=true` (required for managed Postgres; local dev doesn't need it, so it's easy to forget), `JWT_SECRET` (32+ characters), `NODE_ENV=production` (**required**: the server refuses to start without `NODE_ENV`; it also means JSON logs), `CORS_ORIGINS` (the frontend's address, e.g. `https://harmonysmiles.aelshafey.com`; **required in production**) and `TRUST_PROXY_HOPS=1` (one proxy in front of the API: Render's, or Caddy on the VPS; without it every visitor shares one rate limit). A missing or invalid var stops the server at startup, and the log lists each problem (`config/env.ts`).
 **Don't set `PORT`**: Render injects its own, and `server.ts` reads it.
 
 ## 4. Failure modes already seen

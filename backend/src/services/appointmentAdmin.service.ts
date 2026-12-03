@@ -1,9 +1,10 @@
 // The admin side of appointments (D5): the end-of-day sweep, lists, the status-transition table and
 // deletes, each change written to the audit log. The public booking lives in booking.service.ts.
 import { query } from '../config/db.js';
-import { APPOINTMENT_COLUMNS, APPOINTMENT_COLUMNS_A } from '../constants/appointment.constants.js';
+import { ACTIVE_STATUSES, APPOINTMENT_COLUMNS, APPOINTMENT_COLUMNS_A } from '../constants/appointment.constants.js';
 import type { Appointment, AppointmentStatus, AppointmentWithPatient } from '../types/appointment.types.js';
-import type { AdminActor } from '../types/audit.types.js';
+import type { AuditAction } from '../types/audit.types.js';
+import type { AdminIdentity } from '../types/auth.types.js';
 import { AppError } from '../utils/AppError.js';
 import {
   DateRangePreset,
@@ -15,15 +16,29 @@ import {
 import { containsPattern } from '../utils/sql.js';
 
 // Q2: once an appointment's day has ended, a Confirmed one the clinic didn't close becomes NoShow,
-// and a Pending one nobody confirmed becomes Cancelled. Before Stage 5 this fired at the slot's
-// *start*, flagging the patient who was sitting in the chair (B5). It runs lazily before admin reads
-// (no cron job needed): the admin always sees the result, and the UPDATE touches only stale rows.
-const closeFinishedDays = async (): Promise<void> => {
+// and a Pending one nobody confirmed becomes Cancelled. It runs lazily before admin reads, status
+// changes and exports (no cron job needed), and the UPDATE touches only stale rows.
+// B26 (Q9): each change gets a system audit row (no admin) in the same statement, like an admin's.
+// FOR UPDATE: when two requests sweep at once, the second waits, then finds the rows already
+// closed, so nothing is changed or logged twice.
+const AUTO_CLOSE: AuditAction = 'appointment.auto-close';
+
+export const closeFinishedDays = async (): Promise<void> => {
   await query(
-    `UPDATE appointments
-     SET status = CASE status WHEN 'Confirmed' THEN 'NoShow' ELSE 'Cancelled' END
-     WHERE status IN ('Pending', 'Confirmed') AND appointment_date < $1`,
-    [getClinicTodayISODate()]
+    `WITH finished AS (
+       SELECT id, status FROM appointments
+       WHERE status = ANY($2::text[]) AND appointment_date < $1
+       FOR UPDATE
+     ), closed AS (
+       UPDATE appointments a
+       SET status = CASE finished.status WHEN 'Confirmed' THEN 'NoShow' ELSE 'Cancelled' END
+       FROM finished
+       WHERE a.id = finished.id
+       RETURNING a.id, a.patient_id, finished.status AS from_status, a.status AS to_status
+     )
+     INSERT INTO admin_audit_log (action, appointment_id, patient_id, from_status, to_status)
+     SELECT $3::text, id, patient_id, from_status, to_status FROM closed`,
+    [getClinicTodayISODate(), ACTIVE_STATUSES, AUTO_CLOSE]
   );
 };
 
@@ -102,25 +117,6 @@ export const listAppointmentsByPatientIdService = async (patientId: number): Pro
   };
 };
 
-export const getAppointmentByIdService = async (id: number): Promise<AppointmentWithPatient> => {
-  await closeFinishedDays();
-
-  const result = await query<AppointmentWithPatient>(
-    `SELECT ${APPOINTMENT_COLUMNS_A}, p.first_name, p.last_name, p.phone, p.medical_record_number
-     FROM appointments a
-     JOIN patients p ON p.id = a.patient_id
-     WHERE a.id = $1`,
-    [id]
-  );
-
-  const [appointment] = result.rows;
-  if (!appointment) {
-    throw new AppError('Appointment not found', 404);
-  }
-
-  return appointment;
-};
-
 export type StatusAction = 'confirm' | 'cancel' | 'complete' | 'no-show';
 
 interface Transition {
@@ -138,21 +134,21 @@ interface Transition {
 export const STATUS_TRANSITIONS: Record<StatusAction, Transition> = {
   // 'dayNotOver' is a backstop: the sweep before each change already cancels a past day's Pending.
   confirm: { to: 'Confirmed', from: ['Pending'], when: 'dayNotOver', verb: 'confirm' },
-  cancel: { to: 'Cancelled', from: ['Pending', 'Confirmed'], verb: 'cancel' },
+  cancel: { to: 'Cancelled', from: ACTIVE_STATUSES, verb: 'cancel' },
   complete: { to: 'Completed', from: ['Pending', 'Confirmed', 'NoShow'], when: 'started', verb: 'complete' },
   'no-show': { to: 'NoShow', from: ['Pending', 'Confirmed', 'Completed'], when: 'started', verb: 'mark as no-show' },
 };
 
 /**
  * Changes the status in ONE statement: the rules are part of the UPDATE's WHERE, so nothing can
- * change between checking and writing (B7: the old code did SELECT, then a JS check, then UPDATE).
+ * change between checking and writing (B7: a SELECT, a JS check and then an UPDATE would race).
  * The same statement writes the audit log row (S6), so a change can't happen without its record.
  * Only when no row matched do we look at the row, to tell 404 (no such id) from 409 (rule broken).
  */
 export const changeAppointmentStatus = async (
   id: number,
   action: StatusAction,
-  actor: AdminActor
+  actor: AdminIdentity
 ): Promise<Appointment> => {
   // B18: apply Q2 first, so the answer doesn't depend on whether someone loaded the dashboard before.
   await closeFinishedDays();
@@ -160,7 +156,9 @@ export const changeAppointmentStatus = async (
   const rule = STATUS_TRANSITIONS[action];
   const { date, time } = getClinicNowDateTime();
 
-  const params: unknown[] = [id, rule.to, rule.from, actor.adminId, actor.username, `appointment.${action}`];
+  // B27: typed, so a new action without its AUDIT_ACTIONS entry (and migration) doesn't compile.
+  const auditAction: AuditAction = `appointment.${action}`;
+  const params: unknown[] = [id, rule.to, rule.from, actor.adminId, actor.username, auditAction];
   let timeCondition = '';
   if (rule.when === 'started') {
     params.push(date, time);
@@ -209,7 +207,7 @@ export const changeAppointmentStatus = async (
 
 // The DELETE and its audit row in one statement. The log keeps the ids and the last status,
 // not the patient's name: the record that a deletion happened survives the appointment.
-export const deleteAppointmentService = async (id: number, actor: AdminActor): Promise<void> => {
+export const deleteAppointmentService = async (id: number, actor: AdminIdentity): Promise<void> => {
   const result = await query(
     `WITH deleted AS (
        DELETE FROM appointments WHERE id = $1 RETURNING id, patient_id, status

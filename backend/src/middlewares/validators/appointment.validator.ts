@@ -2,8 +2,9 @@ import { z } from 'zod';
 import {
   getClinicNow,
   getMaxBookableDate,
-  hasAppointmentDateTimePassed,
+  MIN_BOOKING_NOTICE_MINUTES,
   isClinicClosedOn,
+  isTooLateToBook,
   parseISODate,
 } from '../../utils/clinicTime.js';
 import { CLINIC_SLOT_TIMES } from '../../utils/generateSlots.js';
@@ -15,17 +16,17 @@ export const createAppointmentSchema = z
   .object({
     body: z
       .object({
-        // Patient
+        // Patient. Q8 (B25): any non-blank name; a minimum of 3 refused real names such as Li, Wu or Ng.
         first_name: z
           .string({ error: 'First name is required' })
           .trim()
-          .min(3, 'First name must be at least 3 characters')
+          .min(1, 'First name is required')
           .max(50, 'First name must be at most 50 characters'),
 
         last_name: z
           .string({ error: 'Last name is required' })
           .trim()
-          .min(3, 'Last name must be at least 3 characters')
+          .min(1, 'Last name is required')
           .max(50, 'Last name must be at most 50 characters'),
 
         phone,
@@ -76,8 +77,8 @@ export const createAppointmentSchema = z
 
     const issue = (message: string) => ctx.addIssue({ code: 'custom', path: ['body', 'appointment_date'], message });
 
-    if (hasAppointmentDateTimePassed(body.appointment_date, body.appointment_time)) {
-      issue('Appointment must be in the future');
+    if (isTooLateToBook(body.appointment_date, body.appointment_time)) {
+      issue(`Appointments must be booked at least ${MIN_BOOKING_NOTICE_MINUTES / 60} hour in advance`);
     }
     if (isClinicClosedOn(day)) {
       issue('Clinic is closed on Saturdays and Sundays');

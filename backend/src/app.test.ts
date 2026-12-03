@@ -125,6 +125,21 @@ describe('app (no database)', () => {
     expect(entry.req.ip).toBe('203.0.113.7');
   });
 
+  it('S15: the request log leaves out the query string (admin searches are names and phone numbers)', async () => {
+    const lines: string[] = [];
+    const logger = pino({ level: 'info' }, { write: (line: string) => lines.push(line) });
+    await request(createApp({ logger })).get('/api/admin/patients?search=Meier');
+
+    const entry = JSON.parse(lines.find((line) => line.includes('request completed')) ?? '{}');
+    expect(entry.req.url).toBe('/api/admin/patients');
+    expect(lines.join('')).not.toContain('Meier');
+  });
+
+  it('S16: admin responses (patient data, tokens) are never stored by the browser', async () => {
+    expect((await request(app).get('/api/admin/patients')).headers['cache-control']).toBe('no-store');
+    expect((await request(app).post('/api/admin/login').send({})).headers['cache-control']).toBe('no-store');
+  });
+
   it('S1: without a trusted proxy, a faked X-Forwarded-For does not reset the limit', async () => {
     const login = (ip: string) => request(app).post('/api/admin/login').set('X-Forwarded-For', ip).send({});
 

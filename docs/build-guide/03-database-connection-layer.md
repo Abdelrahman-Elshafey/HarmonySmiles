@@ -1,5 +1,7 @@
 # Part 03 — The Database Connection Layer
 
+> **Since Part 15** `db.ts` reads its settings from `env.ts` (no `dotenv`) and logs a broken idle connection instead of exiting. Since **Part 21**, `withTransaction` survives a dead connection, and since **Part 24** every connection has statement, lock and idle-transaction timeouts.
+
 Every query this backend ever runs goes through exactly one file: `src/config/db.ts`. Nothing else in the project is allowed to import `pg` directly or create its own connection. This part builds that file piece by piece, and explains why centralizing it this tightly matters.
 
 ## Step 1 — A connection pool, not a single connection

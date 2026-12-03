@@ -59,7 +59,8 @@ export const createApp = ({
         req: (req: { id: string; method: string; url: string; raw: Request }) => ({
           id: req.id,
           method: req.method,
-          url: req.url,
+          // S15: path only. A query string can hold patient data (admin searches by name or phone).
+          url: req.url.split('?')[0],
           ip: req.raw.ip,
         }),
         res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),

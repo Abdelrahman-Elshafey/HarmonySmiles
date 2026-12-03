@@ -1,7 +1,7 @@
 import bcrypt from 'bcrypt';
 import { query, closePool } from './src/config/db.js';
+import { BCRYPT_ROUNDS } from './src/services/auth.service.js';
 
-const SALT_ROUNDS = 10;
 const MIN_PASSWORD_LENGTH = 12;
 // bcrypt only uses the first 72 bytes of a password and silently ignores the rest.
 const MAX_PASSWORD_BYTES = 72;
@@ -23,7 +23,7 @@ const seedAdmin = async (): Promise<void> => {
     throw new Error(`ADMIN_PASSWORD must be at most ${MAX_PASSWORD_BYTES} bytes (bcrypt ignores the rest)`);
   }
 
-  const passwordHash = await bcrypt.hash(password, SALT_ROUNDS);
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
   const result = await query(
     `INSERT INTO admins (username, password_hash)

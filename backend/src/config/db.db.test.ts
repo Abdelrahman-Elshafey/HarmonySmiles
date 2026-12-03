@@ -22,6 +22,14 @@ describe('withTransaction (database)', () => {
     expect((await query('SELECT 1 AS ok')).rows[0]).toEqual({ ok: 1 }); // the dead client wasn't reused
   });
 
+  it('R11: every connection has statement, lock and idle-transaction timeouts', async () => {
+    const setting = async (name: string) => (await query<{ value: string }>(`SELECT current_setting($1) AS value`, [name])).rows[0]?.value;
+
+    expect(await setting('statement_timeout')).toBe('10s');
+    expect(await setting('lock_timeout')).toBe('5s');
+    expect(await setting('idle_in_transaction_session_timeout')).toBe('10s');
+  });
+
   it("R10: a healthy transaction leaves no extra 'error' listener on the client it gives back", async () => {
     let used: PoolClient | undefined;
     await withTransaction(async (client) => {

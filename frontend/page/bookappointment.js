@@ -1,5 +1,3 @@
-const API_BASE_URL = 'https://harmonysmiles.onrender.com/api';
-
 const form = document.getElementById('bookingForm');
 const firstNameInput = document.getElementById('first_name');
 const lastNameInput = document.getElementById('last_name');
@@ -67,7 +65,7 @@ function setFieldValidity(input, isValid) {
 }
 
 // Parses a YYYY-MM-DD string as a clinic-local calendar date (no UTC shift),
-// mirroring how the backend reads the same string in generateSlots.ts.
+// mirroring the backend's parseISODate() in clinicTime.ts.
 function parseDateOnly(dateStr) {
   const [year, month, day] = dateStr.split('-').map(Number);
   return new Date(year, month - 1, day);
@@ -153,8 +151,8 @@ dateInput.addEventListener('change', () => {
 function validateForm() {
   let isValid = true;
 
-  isValid = setFieldValidity(firstNameInput, firstNameInput.value.trim().length >= 3) && isValid;
-  isValid = setFieldValidity(lastNameInput, lastNameInput.value.trim().length >= 3) && isValid;
+  isValid = setFieldValidity(firstNameInput, firstNameInput.value.trim().length > 0) && isValid;
+  isValid = setFieldValidity(lastNameInput, lastNameInput.value.trim().length > 0) && isValid;
 
   // The API's PHONE_PATTERN: '+', then 10-15 digits including the country code.
   isValid = setFieldValidity(phoneInput, /^\+[0-9]{10,15}$/.test(buildFullPhone())) && isValid;

@@ -1,5 +1,7 @@
 # Part 13 — Deploying to Render
 
+> **Retired:** the Render free database expired in December 2026, and Stage 0b moves the app to the owner's VPS. This part stays as a record of what deploying to Render taught. Since **Part 16** the schema comes from migrations, not `schema.sql`.
+
 Everything so far has run on your own machine. This part takes it to Render, a cloud hosting platform, as three separate deployed resources — a managed Postgres database, the backend as a Web Service, and the frontend as a Static Site. This part is written a little differently from the rest of the guide: instead of just describing the "right" configuration, it walks through several real failures that happened while actually deploying this exact project, because understanding *why* each one happened is what will let you diagnose the next one yourself, on this project or any other.
 
 ## Why three separate resources, not one

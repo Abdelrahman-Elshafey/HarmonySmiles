@@ -1,45 +1,6 @@
-const STATUS_BADGE_CLASS = {
-  Pending: 'bg-warning text-dark',
-  Confirmed: 'bg-success',
-  Cancelled: 'bg-secondary',
-  Completed: 'bg-primary',
-  NoShow: 'bg-dark',
-};
-
-const errorBox = document.getElementById('profileError');
 const profileContent = document.getElementById('profileContent');
 const upcomingAppointmentsBody = document.getElementById('upcomingAppointmentsBody');
 const pastAppointmentsBody = document.getElementById('pastAppointmentsBody');
-
-function showError(message) {
-  errorBox.textContent = message;
-  errorBox.classList.remove('d-none');
-}
-
-// appointment_date is a plain 'YYYY-MM-DD' calendar date with no time-of-day meaning —
-// format it in UTC so it never shifts a day depending on the viewer's own timezone.
-function formatDate(dateString) {
-  return new Date(dateString).toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-}
-
-function formatTime(timeString) {
-  return timeString.slice(0, 5);
-}
-
-// created_at is a real timestamp (not a pure calendar date), so the
-// viewer's own local timezone is the correct, meaningful one to show it in.
-function formatRegisteredDate(dateString) {
-  return new Date(dateString).toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
 
 function renderAppointmentRows(tbody, appointments, emptyMessage) {
   if (appointments.length === 0) {
@@ -52,8 +13,8 @@ function renderAppointmentRows(tbody, appointments, emptyMessage) {
       <tr>
         <td>${formatDate(appointment.appointment_date)}</td>
         <td>${formatTime(appointment.appointment_time)}</td>
-        <td>${appointment.visit_reason ? escapeHtml(appointment.visit_reason) : '—'}</td>
-        <td><span class="badge ${STATUS_BADGE_CLASS[appointment.status] || 'bg-secondary'}">${escapeHtml(appointment.status)}</span></td>
+        <td>${visitDetails(appointment)}</td>
+        <td>${statusBadge(appointment.status)}</td>
       </tr>
     `)
     .join('');
@@ -74,11 +35,14 @@ function renderProfile({ patient, upcomingAppointments, pastAppointments }) {
   profileContent.classList.remove('d-none');
 }
 
-async function loadProfile() {
-  const patientId = new URLSearchParams(window.location.search).get('id');
+// S17: the id from the address bar goes into an API path, so accept digits only. Otherwise a link
+// such as ?id=5/export would make the admin who opens it call (and audit-log) a different endpoint.
+const requestedId = new URLSearchParams(window.location.search).get('id') ?? '';
+const patientId = /^[1-9][0-9]*$/.test(requestedId) ? requestedId : null;
 
+async function loadProfile() {
   if (!patientId) {
-    showError('No patient specified.');
+    showError('No valid patient specified.');
     return;
   }
 
@@ -93,7 +57,7 @@ async function loadProfile() {
 // A patient's data-access request (nFADP): the API returns everything stored about them and logs the
 // export; the browser saves it as a JSON file the clinic can hand over.
 async function exportPatientData() {
-  const patientId = new URLSearchParams(window.location.search).get('id');
+  if (!patientId) return;
   const button = document.getElementById('exportBtn');
   button.disabled = true;
 

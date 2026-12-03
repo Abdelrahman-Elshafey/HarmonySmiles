@@ -5,6 +5,9 @@
   "description": "HarmonySmiles dental clinic booking API (Express 5 + TypeScript + PostgreSQL)",
   "type": "module",
   "main": "dist/server.js",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "tsx watch --include .env src/server.ts",
     "build": "tsc -p tsconfig.build.json",
