@@ -1,6 +1,6 @@
 # Deployment — HarmonySmiles
 
-Production is one Docker stack on the owner's VPS, at **https://harmonysmiles.aelshafey.com**, behind the server's shared edge. Everything here was checked by running the same stack locally (§7); the steps that only exist on the server are marked **first time** and were not run yet.
+Production is one Docker stack on the owner's VPS, at **https://harmonysmiles.aelshafey.com**, behind the server's shared edge. Live since **2026-12-03** (first deploy: `4bcbe17`, from `dev`). §2 is the first-deploy record, in the order it was done.
 
 ## 1. How it runs
 
@@ -44,11 +44,17 @@ Every service has a memory limit (R17, §8). The names (folder, compose project,
 cd ~/apps && git clone https://github.com/Abdelrahman-Elshafey/HarmonySmiles.git harmonysmiles
 cd harmonysmiles
 cp .env.prod.example .env.prod && chmod 600 .env.prod
-nano .env.prod      # POSTGRES_PASSWORD, DB_APP_PASSWORD, JWT_SECRET: each `openssl rand -hex 32`;
-                    # COMPOSE_PROFILES=offsite and the four OFFSITE_* values from step 2
+# The three secrets, written straight into the file (never on screen, in the clipboard or the history):
+for key in POSTGRES_PASSWORD DB_APP_PASSWORD JWT_SECRET; do
+  sed -i "s/^$key=\$/$key=$(openssl rand -hex 32)/" .env.prod
+done
+nano .env.prod      # remove the "# " before COMPOSE_PROFILES=offsite; the OFFSITE_* values from step 2
+# Check: the first prints nothing (no empty setting), the second prints 1 (offsite will start)
+grep -E '^(POSTGRES_PASSWORD|DB_APP_PASSWORD|JWT_SECRET|OFFSITE_S3_[A-Z_]+)=$' .env.prod
+grep -c '^COMPOSE_PROFILES=offsite$' .env.prod
 git fetch && sh scripts/deploy.sh "$(git rev-parse origin/dev)"
 ```
-The first deploy has no database to back up yet, so it skips that step. It ends with `{"status":"ok","db":"up"}` and `deploy: <commit> is live`.
+A commented `# COMPOSE_PROFILES=offsite` fails silently: everything else starts, but nothing is ever copied off the server. The first deploy has no database to back up yet, so it skips that step. It ends with `{"status":"ok","db":"up"}` and `deploy: <commit> is live`.
 
 **4. The first admin** (§5), then sign in at https://harmonysmiles.aelshafey.com/page/admin/login.html.
 
@@ -58,8 +64,9 @@ The first deploy has no database to back up yet, so it skips that step. It ends 
 ```bash
 curl -sI https://harmonysmiles.aelshafey.com/ | grep -iE 'strict-transport|content-security|^server'   # HSTS + CSP, no Server
 curl -s https://harmonysmiles.aelshafey.com/api/health/db                                            # {"status":"ok","db":"up"}
-docker compose -f compose.prod.yml --env-file .env.prod logs offsite | tail -3                       # "copied to r2:harmonysmiles-backups"
+docker compose -f compose.prod.yml --env-file .env.prod exec -T offsite sh /scripts/offsite.sh once  # "copied to r2:harmonysmiles-backups (1 dumps there)"
 ```
+The last one copies now instead of reading the log: on the first start, `offsite` runs its first copy while `backup` is still waiting for `migrate`, so the log says "0 dumps", and the next copy is 6 hours later.
 
 **7. Monitoring.** An UptimeRobot (or similar) HTTP monitor on `https://harmonysmiles.aelshafey.com/api/health/db` every 5 minutes (B31: the database too, not only the process). Add it to `docs/PROJECTS.md` §2.
 
@@ -71,7 +78,7 @@ On the server, in `~/apps/harmonysmiles`. `dc` below is short for `docker compos
 ```bash
 git fetch && sh scripts/deploy.sh "$(git rev-parse origin/dev)"
 ```
-`deploy.sh` checks out exactly that commit, takes a backup, builds `harmonysmiles-api:<commit>` on the server, starts it (`migrate` first, `--wait` until healthy), reloads the gateway if its Caddyfile changed, restarts `backup`/`offsite` if their script changed, deletes this project's older images (keeps the previous one) and ends with a smoke test through the gateway. One deploy at a time (`/tmp/harmonysmiles-deploy.lock`). A page or style change is live as soon as the checkout has it: the gateway serves `frontend/` straight from the folder.
+`deploy.sh` checks out exactly that commit, takes a backup and copies it to R2 at once, builds `harmonysmiles-api:<commit>` on the server, starts it (`migrate` first, `--wait` until healthy), reloads the gateway if its Caddyfile changed, restarts `backup`/`offsite` if their script changed, deletes this project's older images (keeps the previous one) and ends with a smoke test through the gateway. One deploy at a time (`/tmp/harmonysmiles-deploy.lock`). A page or style change is live as soon as the checkout has it: the gateway serves `frontend/` straight from the folder.
 
 **Rollback:** `sh scripts/deploy.sh <older commit>`. Migrations are **not** undone; a migration that must be reversed needs a new migration.
 
@@ -148,6 +155,7 @@ Measure again on the server after a week (`docker stats --no-stream`) and adjust
 | Symptom | Cause / fix |
 |---|---|
 | `network edge-harmonysmiles declared as external, but could not be found` | Create it (`docker network create edge-harmonysmiles`); `deploy.sh` also does. |
+| `curl: SSL… handshake failed` / the browser can't connect over HTTPS, right after the site was added | The edge has no certificate yet. `docker logs edge-caddy-1 2>&1 \| grep -i harmonysmiles \| tail`: NXDOMAIN means its first try ran before the DNS record existed, and a try can hang. In `~/apps/edge`: `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile --force` starts a new one (graceful, other sites unaffected). Happened on the first deploy. |
 | The site answers 502 from the edge | The gateway isn't on `edge-harmonysmiles` or isn't running: `dc ps`, `docker network inspect edge-harmonysmiles`. |
 | `api` never becomes healthy, `migrate` exited 1 | `dc logs migrate`: a failing migration is rolled back and named. An edited migration is refused on purpose (checksum). |
 | Every visitor shares one rate limit, or login is locked for everyone | `TRUST_PROXY_HOPS` doesn't match the real chain (§2 step 5). Orange-cloud DNS adds a hop. |
