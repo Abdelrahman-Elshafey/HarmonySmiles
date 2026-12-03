@@ -113,14 +113,18 @@ describe('public booking (database)', () => {
     expect(await patients()).toMatchObject([{ phone: '+41791234567' }]);
   });
 
-  it('a returning patient who gives an email updates it; leaving it empty keeps the old one', async () => {
-    await book({ email: 'old@example.com' });
-    await book({ email: 'new@example.com', appointment_time: '11:00:00' });
-    expect((await patients())[0]?.email).toBe('new@example.com');
+  it("S12 (Q11): a booking never changes a returning patient's stored email (the identity isn't a secret)", async () => {
+    await book({ email: 'anna@example.com' });
+    expect((await book({ email: 'attacker@example.com', appointment_time: '11:00:00' })).status).toBe(201);
 
-    await query(`UPDATE appointments SET status = 'Cancelled' WHERE id = 1`); // stay under the 2-booking cap
-    expect((await book({ email: '', appointment_time: '11:30:00' })).status).toBe(201);
-    expect((await patients())[0]?.email).toBe('new@example.com');
+    expect(await patients()).toMatchObject([{ email: 'anna@example.com' }]);
+  });
+
+  it("S12 (Q11): a booking doesn't add an email to a returning patient who has none either", async () => {
+    await book();
+    await book({ email: 'attacker@example.com', appointment_time: '11:00:00' });
+
+    expect(await patients()).toMatchObject([{ email: null }]);
   });
 
   it("B11: the MRN year is the clinic's year (00:30 on 1 January in Zurich is still 2026 in UTC)", async () => {
@@ -129,6 +133,15 @@ describe('public booking (database)', () => {
 
     const { rows } = await query<{ medical_record_number: string }>('SELECT medical_record_number FROM patients');
     expect(rows[0]?.medical_record_number).toBe('HS-2027-0001');
+  });
+
+  it('B21: patients after 9999 get a 5-digit MRN instead of colliding on a truncated one', async () => {
+    await query(`SELECT setval('patients_id_seq', 9999)`);
+    expect((await book()).status).toBe(201);
+    expect((await book({ phone: '+41799999999', appointment_time: '11:00:00' })).status).toBe(201);
+
+    const { rows } = await query<{ medical_record_number: string }>('SELECT medical_record_number FROM patients ORDER BY id');
+    expect(rows.map((row) => row.medical_record_number)).toEqual(['HS-2026-10000', 'HS-2026-10001']);
   });
 
   // B1-B3 used to reach the database (and became 500s before Stage 3). The API rejects them now,
@@ -151,8 +164,8 @@ describe('public booking (database)', () => {
     expect(res.body.errors[0].message).toBe('Visit reason must be at most 255 characters');
   });
 
-  const CAP_MESSAGE =
-    'This phone number already has 2 upcoming appointments. Please call the clinic to book another one.';
+  // S19 (Q12): neutral, so it doesn't reveal that this phone belongs to a patient with upcoming visits.
+  const CAP_MESSAGE = 'We could not book this appointment online. Please call the clinic to book it.';
 
   it('Q3: a phone can hold 2 upcoming bookings; the third is a 409', async () => {
     expect((await book()).status).toBe(201);

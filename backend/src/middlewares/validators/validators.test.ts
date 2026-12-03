@@ -22,11 +22,12 @@ describe('createAppointmentSchema', () => {
     expect(result.data?.body.birth_year).toBe(1990);
   });
 
-  it('rejects a slot that already passed today', () => {
+  it('B28: rejects a slot that passed or starts in less than 1 hour', () => {
     setNow('2026-03-02T10:00:00Z'); // Monday 11:00 in Zurich
-    expect(messages(book({ appointment_date: '2026-03-02', appointment_time: '10:30:00' })))
-      .toEqual(['Appointment must be in the future']);
-    expect(book({ appointment_date: '2026-03-02', appointment_time: '11:30:00' }).success).toBe(true);
+    const TOO_SOON = 'Appointments must be booked at least 1 hour in advance';
+    expect(messages(book({ appointment_date: '2026-03-02', appointment_time: '10:30:00' }))).toEqual([TOO_SOON]);
+    expect(messages(book({ appointment_date: '2026-03-02', appointment_time: '11:30:00' }))).toEqual([TOO_SOON]);
+    expect(book({ appointment_date: '2026-03-02', appointment_time: '12:00:00' }).success).toBe(true); // exactly 1 hour
   });
 
   it('rejects Saturday and Sunday', () => {
@@ -39,9 +40,15 @@ describe('createAppointmentSchema', () => {
       .toContain('Appointments can only be booked up to 1 month in advance');
   });
 
-  it('rejects unknown fields (strict) and too-short names', () => {
+  it('rejects unknown fields (strict)', () => {
     expect(book({ is_admin: true }).success).toBe(false);
-    expect(messages(book({ first_name: 'Al' }))).toContain('First name must be at least 3 characters');
+  });
+
+  it('B25 (Q8): short real names (Li, Wu, Ng) are accepted; blank ones are not', () => {
+    expect(book({ first_name: 'Li', last_name: 'Wu' }).success).toBe(true);
+    expect(book({ first_name: 'A', last_name: 'Ng' }).success).toBe(true);
+    expect(messages(book({ first_name: '   ' }))).toContain('First name is required');
+    expect(messages(book({ last_name: '' }))).toContain('Last name is required');
   });
 
   it('requires a phone with country code: 10-15 digits after the +', () => {

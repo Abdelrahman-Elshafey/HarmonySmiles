@@ -54,7 +54,21 @@ describe('admin session (database)', () => {
 
   it('a valid token of an existing admin passes auth and reaches validation (bad filter -> 400)', async () => {
     expect((await asAdmin.get('/api/admin/appointments?status=Lost')).status).toBe(400);
-    expect((await asAdmin.get('/api/admin/appointments/abc')).status).toBe(400);
+    expect((await asAdmin.patch('/api/admin/appointments/abc/confirm')).status).toBe(400);
+  });
+
+  it('B22: an id too large for a Postgres integer is a 400, not a 500 from the database', async () => {
+    expect((await asAdmin.get('/api/admin/patients/99999999999')).status).toBe(400);
+    expect((await asAdmin.patch('/api/admin/appointments/2147483648/confirm')).status).toBe(400);
+    expect((await asAdmin.get('/api/admin/audit-log?patient_id=99999999999')).status).toBe(400);
+    // The largest integer is still a valid id (a plain 404 here).
+    expect((await asAdmin.get('/api/admin/patients/2147483647')).status).toBe(404);
+  });
+
+  it('B22: ids are plain digits: no exponent, hex or sign', async () => {
+    for (const id of ['1e3', '0x10', '+5', '-1', '0', '1.0']) {
+      expect((await asAdmin.get(`/api/admin/patients/${id}`)).status, id).toBe(400);
+    }
   });
 
   it('S5: the token of a deleted admin stops working at once (401)', async () => {
@@ -108,7 +122,6 @@ describe('admin appointments and patients (database)', () => {
     const withPatient = [...fields, 'first_name', 'last_name', 'phone', 'medical_record_number'];
 
     expect(Object.keys((await asAdmin.get('/api/admin/appointments')).body.data[0]).sort()).toEqual([...withPatient].sort());
-    expect(Object.keys((await asAdmin.get('/api/admin/appointments/1')).body.data).sort()).toEqual([...withPatient].sort());
     expect(Object.keys((await asAdmin.patch('/api/admin/appointments/1/cancel')).body.data).sort()).toEqual([...fields].sort());
     const profile = (await asAdmin.get('/api/admin/patients/1')).body.data;
     expect(Object.keys(profile.upcomingAppointments[0]).sort()).toEqual([...fields].sort());
@@ -169,7 +182,8 @@ describe('admin appointments and patients (database)', () => {
 
   it('delete removes the appointment', async () => {
     expect((await asAdmin.delete('/api/admin/appointments/1')).status).toBe(200);
-    expect((await asAdmin.get('/api/admin/appointments/1')).status).toBe(404);
+    expect((await asAdmin.delete('/api/admin/appointments/1')).status).toBe(404);
+    expect((await asAdmin.get('/api/admin/appointments')).body.data).toHaveLength(1);
   });
 
   it('patient list and profile: age from birth year, upcoming appointments', async () => {
@@ -203,6 +217,17 @@ describe('admin appointments and patients (database)', () => {
     const res = await asAdmin.get('/api/admin/patients');
     expect(res.body.data.map((p: { medical_record_number: string }) => p.medical_record_number.slice(8)))
       .toEqual(['0001', '0002', '9999', '10000']);
+  });
+
+  it('S10: % and _ in a search are literal characters, not ILIKE wildcards', async () => {
+    const count = async (url: string) => (await asAdmin.get(url)).body.data.length;
+
+    // Unescaped, '%' matches every row and '_' any single character.
+    expect(await count('/api/admin/patients?search=%25')).toBe(0); // %25 = '%' in a URL
+    expect(await count('/api/admin/patients?search=_')).toBe(0);
+    expect(await count('/api/admin/appointments?search=%25')).toBe(0);
+    expect(await count('/api/admin/appointments?search=_')).toBe(0);
+    expect(await count('/api/admin/patients?search=Mar')).toBe(1); // a normal search still works
   });
 
   it('B6: a Completed appointment cannot be cancelled (409, and the status stays)', async () => {

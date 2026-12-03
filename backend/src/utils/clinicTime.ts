@@ -21,7 +21,9 @@ export const getMaxBookableDate = (): Date => {
   return new Date(now.getFullYear(), targetMonth, Math.min(now.getDate(), lastDayOfTargetMonth));
 };
 
-export type DateRangePreset = 'today' | 'tomorrow' | 'week' | 'month' | 'upcoming' | 'previous';
+// The admin list's date_range presets: the validator's z.enum and the type both come from this list (D2).
+export const DATE_RANGE_PRESETS = ['today', 'tomorrow', 'week', 'month', 'upcoming', 'previous'] as const;
+export type DateRangePreset = (typeof DATE_RANGE_PRESETS)[number];
 
 const pad = (n: number): string => n.toString().padStart(2, '0');
 const toISODate = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -60,15 +62,26 @@ export const getClinicNowDateTime = (): { date: string; time: string } => {
   };
 };
 
-// Whether clinic-local "now" is at or past a given appointment's date+time.
-export const hasAppointmentDateTimePassed = (date: string, time: string): boolean => {
+// An appointment's start as a clinic-local Date, `minutesBefore` earlier (comparable with getClinicNow()).
+const appointmentStart = (date: string, time: string, minutesBefore = 0): Date => {
   const day = parseISODate(date);
   if (!day) throw new Error(`Invalid appointment date: ${date}`);
 
   const [hours = 0, minutes = 0, seconds = 0] = time.split(':').map(Number);
-  day.setHours(hours, minutes, seconds);
-  return getClinicNow() >= day;
+  day.setHours(hours, minutes - minutesBefore, seconds);
+  return day;
 };
+
+// Whether clinic-local "now" is at or past a given appointment's date+time.
+export const hasAppointmentDateTimePassed = (date: string, time: string): boolean =>
+  getClinicNow() >= appointmentStart(date, time);
+
+// Q10 (B28): a booking needs this much notice, so nobody books 10:00 at 09:59 before the clinic can see it.
+export const MIN_BOOKING_NOTICE_MINUTES = 60;
+
+// Too late to book: the slot starts in less than MIN_BOOKING_NOTICE_MINUTES (exactly that much is fine).
+export const isTooLateToBook = (date: string, time: string): boolean =>
+  getClinicNow() > appointmentStart(date, time, MIN_BOOKING_NOTICE_MINUTES);
 
 // Inclusive [from, to] calendar-date bounds (YYYY-MM-DD, clinic-local) for an admin dashboard date-range preset.
 // "week" is the current ISO week (Monday-Sunday); "month" is the current calendar month.

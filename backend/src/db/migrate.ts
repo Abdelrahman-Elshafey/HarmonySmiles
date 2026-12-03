@@ -14,6 +14,9 @@ const main = async (): Promise<void> => {
 
   const client = await getClient();
   try {
+    // The API's timeouts (db.ts) don't fit here: a migration may run long, and a second migrator
+    // must wait for the first one's advisory lock, not give up after 5 s.
+    await client.query('SET statement_timeout = 0; SET lock_timeout = 0');
     const applied = reset ? await resetAndMigrate(client) : await runMigrations(client);
     logger.info(
       applied.length > 0
@@ -29,10 +32,6 @@ main()
   .catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     logger.error(message);
-    // A local DB built from the old database/schema.sql has the tables but no migration history.
-    if (message.includes('0001_initial failed') && message.includes('already exists')) {
-      logger.error('This DB was created before migrations existed. Locally, rebuild it: npm run db:reset');
-    }
     process.exitCode = 1;
   })
   .finally(() => closePool());

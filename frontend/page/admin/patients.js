@@ -1,26 +1,6 @@
 const patientsBody = document.getElementById('patientsBody');
-const errorBox = document.getElementById('dashboardError');
 const patientFilterForm = document.getElementById('patientFilterForm');
 const patientSearchFilter = document.getElementById('patientSearchFilter');
-
-function showError(message) {
-  errorBox.textContent = message;
-  errorBox.classList.remove('d-none');
-}
-
-function hideError() {
-  errorBox.classList.add('d-none');
-}
-
-// created_at is a real timestamp (not a pure calendar date), so the
-// viewer's own local timezone is the correct, meaningful one to show it in.
-function formatRegisteredDate(dateString) {
-  return new Date(dateString).toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
 
 function renderPatientRows(patients) {
   if (patients.length === 0) {

@@ -17,8 +17,8 @@ const asAdmin = {
 };
 
 interface LogRow {
-  admin_id: number;
-  admin_username: string;
+  admin_id: number | null;
+  admin_username: string | null;
   action: string;
   appointment_id: number | null;
   patient_id: number | null;
@@ -69,6 +69,21 @@ describe('admin audit log (database)', () => {
     expect(rows[1]).toMatchObject({ appointment_id: 1, patient_id: 1, from_status: 'Confirmed', to_status: null });
   });
 
+  it('B26 (Q9): the end-of-day sweep logs each change it makes as a system row, once', async () => {
+    await request(app).post('/api/appointments').send(bookingBody({ appointment_time: '11:00:00' })); // appointment 2, Pending
+    await asAdmin.patch('/api/admin/appointments/1/confirm');
+    setNow('2026-03-04T08:00:00Z'); // Wednesday: Tuesday's day is over
+
+    // Two dashboards at once, then a third: the sweep runs before each list, and closes (and logs) each row once.
+    await Promise.all([asAdmin.get('/api/admin/appointments'), asAdmin.get('/api/admin/appointments')]);
+    await asAdmin.get('/api/admin/appointments');
+
+    expect((await logRows()).slice(1)).toEqual([
+      { admin_id: null, admin_username: null, action: 'appointment.auto-close', appointment_id: 1, patient_id: 1, from_status: 'Confirmed', to_status: 'NoShow' },
+      { admin_id: null, admin_username: null, action: 'appointment.auto-close', appointment_id: 2, patient_id: 1, from_status: 'Pending', to_status: 'Cancelled' },
+    ]);
+  });
+
   it('S6: the log outlives the admin who wrote it (no foreign key; the username was copied)', async () => {
     await asAdmin.patch('/api/admin/appointments/1/confirm');
     await query('DELETE FROM admins WHERE id = 1');
@@ -88,6 +103,17 @@ describe('admin audit log (database)', () => {
     ]);
     expect(res.body.data.exported_at).toEqual(expect.any(String));
     expect((await logRows()).at(-1)).toMatchObject({ action: 'patient.export', patient_id: 1, appointment_id: null });
+  });
+
+  it('B23: the export applies the end-of-day rule first, so it matches the profile', async () => {
+    await asAdmin.patch('/api/admin/appointments/1/confirm');
+    setNow('2026-03-04T08:00:00Z'); // Wednesday: Tuesday's Confirmed appointment was never closed
+
+    const exported = (await asAdmin.get('/api/admin/patients/1/export')).body.data;
+    const profile = (await asAdmin.get('/api/admin/patients/1')).body.data;
+
+    expect(exported.appointments[0].status).toBe('NoShow');
+    expect(profile.pastAppointments[0].status).toBe('NoShow');
   });
 
   it('export: an unknown patient is a 404, and nothing is logged', async () => {

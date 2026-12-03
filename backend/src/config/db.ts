@@ -22,6 +22,12 @@ const pool = new pg.Pool({
   // Managed Postgres hosts require TLS for external connections; the local Docker DB has no cert.
   // (Verifying the server certificate is audit item S4.)
   ssl: env.DB_SSL ? { rejectUnauthorized: false } : undefined,
+  // R11: without limits, one stuck query or open transaction holds its connection and locks forever,
+  // and every request behind it waits. Set per connection by Postgres itself; errorMiddleware answers
+  // a timeout with 503 ("try again"). Every real query here takes milliseconds.
+  statement_timeout: 10_000,
+  lock_timeout: 5_000, // incl. a booking waiting for the same phone's advisory lock
+  idle_in_transaction_session_timeout: 10_000, // a transaction left open is ended, releasing its locks
 });
 
 // An idle connection can break (DB restart, network blip). pg removes it from the pool and opens

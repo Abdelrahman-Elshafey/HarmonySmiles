@@ -47,7 +47,8 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 24
+          # The same major as backend/.nvmrc and package.json "engines" (R12): one place to change it.
+          node-version-file: backend/.nvmrc
           cache: npm
           cache-dependency-path: backend/package-lock.json
 

@@ -2,7 +2,6 @@ import { Router } from 'express';
 import { login } from '../controllers/auth.controller.js';
 import {
   listAppointments,
-  getAppointmentById,
   confirmAppointment,
   cancelAppointment,
   completeAppointment,
@@ -13,7 +12,7 @@ import {
   exportPatientData,
   listAuditLog,
 } from '../controllers/admin.controller.js';
-import { validate } from '../middlewares/validate.middleware.js';
+import { handle } from '../middlewares/handle.js';
 import { loginSchema } from '../middlewares/validators/login.validator.js';
 import {
   listAppointmentsSchema,
@@ -29,6 +28,13 @@ import { MINUTE, limitRequests } from '../middlewares/rateLimit.middleware.js';
 export const createAdminRouter = (): Router => {
   const router = Router();
 
+  // SECURITY (S16): every admin answer holds patient data or a token. no-store keeps it out of the
+  // browser's cache, e.g. on a shared computer at the reception desk.
+  router.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+
   // SECURITY (S1): slows down password guessing. Only failed attempts count, so an admin
   // who logs in correctly is never locked out; 10 wrong passwords per 15 minutes per IP.
   const loginLimit = limitRequests({
@@ -38,22 +44,21 @@ export const createAdminRouter = (): Router => {
     onlyFailures: true,
   });
 
-  router.post('/login', loginLimit, validate(loginSchema), login);
+  router.post('/login', loginLimit, handle(loginSchema, login));
 
   // Routes below this line are protected automatically — no per-route check needed.
   router.use(authMiddleware);
 
-  router.get('/appointments', validate(listAppointmentsSchema), listAppointments);
-  router.get('/appointments/:id', validate(appointmentIdParamSchema), getAppointmentById);
-  router.patch('/appointments/:id/confirm', validate(appointmentIdParamSchema), confirmAppointment);
-  router.patch('/appointments/:id/cancel', validate(appointmentIdParamSchema), cancelAppointment);
-  router.patch('/appointments/:id/complete', validate(appointmentIdParamSchema), completeAppointment);
-  router.patch('/appointments/:id/no-show', validate(appointmentIdParamSchema), noShowAppointment);
-  router.delete('/appointments/:id', validate(appointmentIdParamSchema), deleteAppointment);
-  router.get('/patients', validate(listPatientsSchema), listPatients);
-  router.get('/patients/:id', validate(patientIdParamSchema), getPatientProfile);
-  router.get('/patients/:id/export', validate(patientIdParamSchema), exportPatientData);
-  router.get('/audit-log', validate(listAuditLogSchema), listAuditLog);
+  router.get('/appointments', handle(listAppointmentsSchema, listAppointments));
+  router.patch('/appointments/:id/confirm', handle(appointmentIdParamSchema, confirmAppointment));
+  router.patch('/appointments/:id/cancel', handle(appointmentIdParamSchema, cancelAppointment));
+  router.patch('/appointments/:id/complete', handle(appointmentIdParamSchema, completeAppointment));
+  router.patch('/appointments/:id/no-show', handle(appointmentIdParamSchema, noShowAppointment));
+  router.delete('/appointments/:id', handle(appointmentIdParamSchema, deleteAppointment));
+  router.get('/patients', handle(listPatientsSchema, listPatients));
+  router.get('/patients/:id', handle(patientIdParamSchema, getPatientProfile));
+  router.get('/patients/:id/export', handle(patientIdParamSchema, exportPatientData));
+  router.get('/audit-log', handle(listAuditLogSchema, listAuditLog));
 
   return router;
 };

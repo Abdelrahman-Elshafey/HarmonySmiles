@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { closePool, query } from '../config/db.js';
 import { resetTables } from '../test/helpers.js';
 
-// The database's own rules (migrations 0002 and 0003), tested with raw SQL that skips the API entirely:
+// The database's own rules (migrations 0002-0005), tested with raw SQL that skips the API entirely:
 // exactly the situation they exist for.
 
 const insertPatient = (fields: Record<string, unknown> = {}) => {
@@ -99,6 +99,19 @@ describe('schema constraints (database)', () => {
     expect(await errorCode(log('appointment.hack', 1, 1))).toBe('23514');
     expect(await errorCode(log('appointment.cancel', null, 1))).toBe('23514'); // which appointment?
     expect(await errorCode(log('patient.export', null, null))).toBe('23514'); // which patient?
+  });
+
+  it('B26: only the end-of-day sweep writes rows without an admin; every other action names one', async () => {
+    const log = (action: string, adminId: number | null, username: string | null) =>
+      query(
+        `INSERT INTO admin_audit_log (admin_id, admin_username, action, appointment_id, patient_id) VALUES ($1, $2, $3, 1, 1)`,
+        [adminId, username, action],
+      );
+
+    expect(await errorCode(log('appointment.auto-close', null, null))).toBeUndefined();
+    expect(await errorCode(log('appointment.auto-close', 1, 'tester'))).toBe('23514'); // the sweep has no admin
+    expect(await errorCode(log('appointment.confirm', null, null))).toBe('23514'); // an admin action must say who
+    expect(await errorCode(log('appointment.confirm', 1, null))).toBe('23514'); // the copied username too
   });
 
   it('B15: updated_at is set by the database on every update', async () => {

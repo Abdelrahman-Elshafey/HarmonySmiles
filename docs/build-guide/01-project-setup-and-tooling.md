@@ -1,5 +1,7 @@
 # Part 01 — Project Setup & Tooling
 
+> **Since Part 15** there is no `dotenv`: `src/config/env.ts` loads `.env` with Node's built-in `process.loadEnvFile` and validates every variable. Since **Part 24** the project also pins Node 24 (`engines` and `.nvmrc`).
+
 Before writing a single route, you need a project that actually *runs*. This sounds trivial, but the single biggest hidden failure mode in this entire codebase's history happened right here, at the very beginning, in a config file nobody thinks to double-check. We'll build up to that on purpose, so you understand exactly why it matters.
 
 ## Step 1 — Why the backend is its own independent folder

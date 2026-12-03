@@ -1,6 +1,6 @@
 # Part 06 — The First Vertical Slice: Booking an Appointment
 
-> **Since Part 17** the booking validator and service look different: real dates only, real slots only, limits that match the columns, normalized phones, a patient identified by phone + name + birth year, and a trimmed response. This part shows the first version, because seeing why it had to change is half the lesson.
+> **Since Part 17** the booking validator and service look different: real dates only, real slots only, limits that match the columns, normalized phones, a patient identified by phone + name + birth year, and a trimmed response. Since **Part 23**, controllers have no try/catch and get their input from `handle()`, and the booking service is `booking.service.ts`. Since **Part 24**, names need 1 character (not 3), a returning patient's email is never changed by a booking, and a booking needs 1 hour of notice. This part shows the first version, because seeing why it had to change is half the lesson.
 
 Everything up to this point has been foundation — a database, a connection layer, error handling, validation plumbing. None of it does anything a user could actually experience yet. This part changes that: you're going to build `POST /api/appointments` completely, top to bottom, and by the end you'll have a real, working feature. This is also where the layered folder structure from Part 01 stops being an abstract idea and starts paying for itself, because you'll feel the boundaries between each layer as you build them.
 

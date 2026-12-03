@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { verifyToken } from '../utils/jwt.js';
 import { AppError } from '../utils/AppError.js';
 import { findAdminByIdService } from '../services/auth.service.js';
-import { jwtPayload } from '../types/auth.types.js';
+import type { AdminIdentity } from '../types/auth.types.js';
 
 const SESSION_ERROR = 'Invalid or expired session.';
 
@@ -14,7 +14,7 @@ export const authMiddleware = async (req: Request, _res: Response, next: NextFun
     return;
   }
 
-  let payload: jwtPayload;
+  let payload: AdminIdentity;
   try {
     payload = verifyToken(authHeader.slice('Bearer '.length));
   } catch {

@@ -11,7 +11,11 @@ if (process.env.NODE_ENV !== 'test' && existsSync('.env')) process.loadEnvFile('
  * This is the only file that reads process.env.
  */
 const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // S18: no default. A default of 'development' meant a production server that forgot it allowed
+  // any CORS origin and let db:reset run: a missing NODE_ENV must stop the start instead.
+  NODE_ENV: z.enum(['development', 'test', 'production'], {
+    error: 'NODE_ENV is required: development, test or production',
+  }),
   PORT: z.coerce.number().int().positive().default(3000), // env values are strings: "3000" -> 3000
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
@@ -63,4 +67,3 @@ if (!parsed.success) {
 }
 
 export const env: Env = parsed.data;
-export const isProduction = env.NODE_ENV === 'production';
