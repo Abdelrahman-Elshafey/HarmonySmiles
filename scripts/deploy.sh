@@ -1,7 +1,8 @@
 #!/bin/sh
 # Deploys one commit on the server (Stage 0b). Run by hand, on the server, in ~/apps/harmonysmiles:
 #   sh scripts/deploy.sh <40-character commit id>
-# Normally the newest commit of main:  git fetch && sh scripts/deploy.sh "$(git rev-parse origin/main)"
+# For now the newest commit of dev (main joins at the end of the plan, docs/DEPLOYMENT.md §3):
+#   git fetch && sh scripts/deploy.sh "$(git rev-parse origin/dev)"
 # A rollback is the same command with an older commit (migrations are NOT undone).
 #
 # It touches only this project's stack (harmonysmiles-prod): the server is shared, so no global

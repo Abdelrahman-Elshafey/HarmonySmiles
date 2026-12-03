@@ -46,7 +46,7 @@ cd harmonysmiles
 cp .env.prod.example .env.prod && chmod 600 .env.prod
 nano .env.prod      # POSTGRES_PASSWORD, DB_APP_PASSWORD, JWT_SECRET: each `openssl rand -hex 32`;
                     # COMPOSE_PROFILES=offsite and the four OFFSITE_* values from step 2
-git fetch && sh scripts/deploy.sh "$(git rev-parse origin/main)"
+git fetch && sh scripts/deploy.sh "$(git rev-parse origin/dev)"
 ```
 The first deploy has no database to back up yet, so it skips that step. It ends with `{"status":"ok","db":"up"}` and `deploy: <commit> is live`.
 
@@ -67,9 +67,9 @@ docker compose -f compose.prod.yml --env-file .env.prod logs offsite | tail -3  
 
 On the server, in `~/apps/harmonysmiles`. `dc` below is short for `docker compose -f compose.prod.yml --env-file .env.prod`.
 
-**Release:** a PR `dev` → `main`. **Deploy** (by hand, after the merge):
+**Release:** for now, from **`dev`** (owner's decision, 2026-12-03): `main` stays untouched until the end of the plan, so it doesn't have this stack. Once the plan is done, releases become a PR `dev` → `main`, and `origin/dev` below becomes `origin/main`. **Deploy** (by hand, after a merge into `dev`):
 ```bash
-git fetch && sh scripts/deploy.sh "$(git rev-parse origin/main)"
+git fetch && sh scripts/deploy.sh "$(git rev-parse origin/dev)"
 ```
 `deploy.sh` checks out exactly that commit, takes a backup, builds `harmonysmiles-api:<commit>` on the server, starts it (`migrate` first, `--wait` until healthy), reloads the gateway if its Caddyfile changed, restarts `backup`/`offsite` if their script changed, deletes this project's older images (keeps the previous one) and ends with a smoke test through the gateway. One deploy at a time (`/tmp/harmonysmiles-deploy.lock`). A page or style change is live as soon as the checkout has it: the gateway serves `frontend/` straight from the folder.
 
