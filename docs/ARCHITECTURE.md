@@ -15,7 +15,7 @@ flowchart LR
 ```
 
 Two independent parts: a static site with no build step, and an Express API in front of PostgreSQL. The pages call the API at `API_BASE_URL` (`frontend/page/config.js`). If the site and the API have different origins, the API needs CORS (`CORS_ORIGINS`). Admin auth is a JWT in the `Authorization` header, and the frontend keeps it in `localStorage`.
-**Not deployed right now:** the Render free DB expired, and Stage 0b moves everything to the owner's VPS behind Caddy (one domain, `/api/*` → the API). See [DEPLOYMENT.md](DEPLOYMENT.md).
+**Not deployed right now:** the Render free DB expired, and Stage 0b moves everything to the owner's VPS: the server's edge (HTTPS) → this project's gateway (one domain, `/api/*` → the API). See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 2. File map
 
@@ -27,7 +27,7 @@ backend/
   package.json, .nvmrc     # ESM ("type": "module"), Node >= 24 (engines + .nvmrc); scripts: dev, build, test, test:db, lint, typecheck, db:*, seed
   tsconfig*.json           # tsconfig.json = type-check everything (noEmit); tsconfig.build.json = src minus tests -> dist/
   vitest*.config.ts        # fast tests (DB unreachable on purpose) / DB tests (TEST_DB_* only, one file at a time)
-  docker-compose.yml       # dev Postgres 18 on 127.0.0.1:5434; .env.example matches it
+  docker-compose.yml       # dev Postgres 18 on 127.0.0.1:5435; .env.example matches it
   seed.ts                  # npm run seed: first admin (bcrypt, BCRYPT_ROUNDS from auth.service); not in the build
   src/
     server.ts, app.ts      # listen + graceful shutdown / createApp(): helmet, pino-http, cors, json, /health(/db), routers, 404, errors
@@ -150,7 +150,7 @@ All `created_at`/`updated_at` are `NOT NULL`, and `updated_at` is set by the `se
 ## 9. Conventions and gotchas
 - ESM + `nodenext`: relative imports end in `.js`. Run with `tsx` (dev) or `node dist` (prod), never `ts-node`.
 - `app.ts` exports `createApp()` and `server.ts` calls it once and listens. Keep that split so tests can build apps without opening a port. Routers are factories too: rate-limit counters live inside them.
-- `TRUST_PROXY_HOPS` must equal the real number of proxies (1 behind Caddy). Too low: every visitor shares Caddy's IP and one rate limit. Too high: anyone can fake `X-Forwarded-For` and reset their limit.
+- `TRUST_PROXY_HOPS` must equal the real number of proxies (2 on the VPS: the server's edge + this project's gateway). Too low: every visitor shares a proxy's IP and one rate limit. Too high: anyone can fake `X-Forwarded-For` and reset their limit.
 - Rate-limit counters are in memory: correct for one API process. Several processes would need a shared store (e.g. Redis).
 - `server.ts` binds to `'0.0.0.0'` explicitly. Without it, Render's port probe failed and the deploy timed out after ~15 min while the logs looked fine.
 - Configuration is validated once, at import of `config/env.ts`, before anything else runs. A missing `NODE_ENV`, a missing or short `JWT_SECRET` or any missing `DB_*` stops the server at startup with a list of every problem, never later inside a request. `NODE_ENV` has no default on purpose: a forgotten one must not mean `development` (any CORS origin, `db:reset` allowed).

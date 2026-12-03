@@ -43,7 +43,8 @@ const envSchema = z.object({
     // A browser's Origin header is scheme + host (+ port), never a path or trailing slash: compare like with like.
     .transform((urls) => urls?.map((url) => new URL(url).origin)),
 
-  // How many reverse proxies sit in front of the API (Caddy on the VPS = 1). Express then takes the
+  // How many reverse proxies sit in front of the API (on the VPS: the server's edge + this project's
+  // gateway = 2; plus 1 if Cloudflare ever proxies the domain). Express then takes the
   // client IP from X-Forwarded-For, which the rate limits count by. Never set it higher than the real
   // number: anyone could then fake that header and get a fresh limit with every request.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),

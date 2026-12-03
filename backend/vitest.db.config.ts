@@ -8,7 +8,7 @@ import { defineConfig } from 'vitest/config';
 // Defaults = the Docker Postgres from docker-compose.yml. CI sets TEST_DB_* itself.
 const testDb = {
   DB_HOST: process.env.TEST_DB_HOST ?? 'localhost',
-  DB_PORT: process.env.TEST_DB_PORT ?? '5434',
+  DB_PORT: process.env.TEST_DB_PORT ?? '5435',
   DB_USER: process.env.TEST_DB_USER ?? 'harmonysmiles',
   DB_PASSWORD: process.env.TEST_DB_PASSWORD ?? 'harmonysmiles_dev',
   DB_NAME: process.env.TEST_DB_NAME ?? 'harmonysmiles_test',
