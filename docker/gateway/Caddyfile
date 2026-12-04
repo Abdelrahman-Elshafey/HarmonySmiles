@@ -21,10 +21,9 @@
 	}
 }
 
-# ":80" = any hostname, plain HTTP: the edge already checked the hostname and did HTTPS.
-:80 {
-	encode zstd gzip
-
+# The security headers, as a snippet: imported by the site AND by handle_errors below, because an
+# error page (the 404) is served by a separate route that the site's own `header` doesn't reach.
+(security_headers) {
 	# SECURITY (S21): helmet only covers the API's JSON. These cover the pages too, and with the admin
 	# token in localStorage on the same origin as every marketing page, the CSP is what stops an
 	# injected or foreign script from reading it.
@@ -46,6 +45,13 @@
 		# Don't advertise the server software (the edge drops its own).
 		-Server
 	}
+}
+
+# ":80" = any hostname, plain HTTP: the edge already checked the hostname and did HTTPS.
+:80 {
+	encode zstd gzip
+
+	import security_headers
 
 	handle /api/* {
 		reverse_proxy api:3000
@@ -71,6 +77,7 @@
 
 	# A missing page gets the site's own 404 page (its links are relative: fine up to one folder deep).
 	handle_errors 404 {
+		import security_headers
 		root * /srv
 		rewrite * /page/404error.html
 		file_server
