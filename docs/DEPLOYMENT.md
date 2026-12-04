@@ -19,7 +19,7 @@ visitor ──https──▶ edge ──http, network edge-harmonysmiles──�
 | `api` | `harmonysmiles-api:<commit>`, built from `backend/Dockerfile`. Connects as the DB role `harmonysmiles_app` (S14). `TRUST_PROXY_HOPS=2`. |
 | `migrate` | Same image, `node dist/db/migrate.js`, as the schema's owner: new migrations, then the app role's rights. Runs before every start of `api`. |
 | `postgres` | `postgres:18-alpine`, volume `harmonysmiles-prod_pgdata`. |
-| `backup` | `pg_dump` at start and every 24 h into the volume `harmonysmiles-prod_backups`, 14 days kept (`docker/backup/backup.sh`). |
+| `backup` | `pg_dump` at start and every 24 h into the volume `harmonysmiles-prod_backups`, 14 days kept (`docker/backup/backup.sh`). Each dump pings the healthchecks.io check in `BACKUP_PING_URL` (a failed one pings `/fail`), so the owner gets an email when backups fail or stop. |
 | `offsite` | rclone: every 6 h, new dumps go to the R2 bucket `harmonysmiles-backups` (key scoped to that bucket, bucket lock against deletes). 30 days kept, but never fewer than the newest 10 (`OFFSITE_KEEP_MIN`): if backups stop, the last good dumps don't age out. Server only (`COMPOSE_PROFILES=offsite`). |
 | `local-edge` | Your computer only (`--profile local-edge`): a stand-in for the server's edge on https://localhost:8443. |
 
@@ -69,6 +69,8 @@ docker compose -f compose.prod.yml --env-file .env.prod exec -T offsite sh /scri
 The last one copies now instead of reading the log: on the first start, `offsite` runs its first copy while `backup` is still waiting for `migrate`, so the log says "0 dumps", and the next copy is 6 hours later.
 
 **7. Monitoring.** An UptimeRobot (or similar) HTTP monitor on `https://harmonysmiles.aelshafey.com/api/health/db` every 5 minutes (B31: the database too, not only the process). Add it to `docs/PROJECTS.md` §2.
+
+**8. Backup alert (R26).** A failed backup only reaches `dc logs`, which nobody reads daily. On https://healthchecks.io (free plan): **Add Check** `harmonysmiles-backup`, **Period 1 day**, **Grace 2 hours**, your email under Notifications. Copy its ping URL (`https://hc-ping.com/<id>`) into `.env.prod` as `BACKUP_PING_URL=` (a secret: whoever has it can fake a "backup OK"; never in git or a chat), then deploy. From then on a failed dump emails you at once, and so does a day without any ping (the `backup` container or the server down). Check after the deploy: the check is green, and `dc logs backup` says `alert service told (success)`.
 
 ## 3. Day to day
 
@@ -134,6 +136,7 @@ Only on the server, `chmod 600`, never in git (`.gitignore`), never copied anywh
 | `DB_APP_PASSWORD` | Next deploy: `migrate` sets the new password before `api` starts with it. |
 | `POSTGRES_PASSWORD` | Read by Postgres only when the volume is created. Change it in the database first (`ALTER ROLE harmonysmiles PASSWORD …` as that role), then in `.env.prod`. |
 | `OFFSITE_*` | `dc up -d offsite`. |
+| `BACKUP_PING_URL` | `dc up -d backup`: the new container backs up at start, so the check gets its first ping at once. |
 
 ## 7. On your computer
 
@@ -169,6 +172,7 @@ Measure again on the server after a week (`docker stats --no-stream`) and adjust
 | `deploy: FAILED, back on <commit>` | The deploy went back to the old version by itself (§3); the cause is the first error above. A failing migration is rolled back and named in `migrate`'s output (fix it in a new commit); an edited one is refused on purpose (checksum); `container … is unhealthy` = the new API didn't start (`dc logs api` shows why, but now for the old one: reproduce with the local stack, §7). |
 | `deploy: the old version did not come back either` | Rare: going back failed too (e.g. a rollback target older than the Stage 0b review, whose migrator refuses a newer database). `dc ps`, `dc logs migrate api`; if the schema is the problem, restore the pre-deploy dump (§4). |
 | `Migration … ran on this database but is missing from the code` | Code from another branch, or a migration deleted from the middle of the list: refused on purpose. A database that is only *ahead* (a rollback) is accepted with a warning. |
+| healthchecks.io emails "DOWN", or `backup: could not reach the alert service` | DOWN: `dc logs backup` (a failed dump says why) and `dc ps` (the container may be stopped). The log line alone: the dump is fine, only the ping failed 3 times (network, or a wrong `BACKUP_PING_URL`); the next success turns the check green again. |
 | `offsite: set OFFSITE_S3_ENDPOINT, …` at start | One of the four `OFFSITE_S3_*` settings in `.env.prod` is empty. |
 | Every visitor shares one rate limit, or login is locked for everyone | `TRUST_PROXY_HOPS` doesn't match the real chain (§2 step 5). Orange-cloud DNS adds a hop. |
 | `permission denied for table …` (42501) in the API's log | A table the app role has no rights on: `dc up -d migrate` re-applies them. If the API needs a new kind of right, change `db/appRole.ts` (and its test). |

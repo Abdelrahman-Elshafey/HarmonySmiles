@@ -7,10 +7,31 @@
 # the same disk doesn't survive that disk dying.
 # Connection settings come from PGHOST / PGUSER / PGPASSWORD / PGDATABASE (compose.prod.yml).
 #
+# A failure only reaches the logs, which nobody reads every day. So with BACKUP_PING_URL set (a
+# healthchecks.io check, docs/DEPLOYMENT.md §2), each good dump pings it and each failed one pings
+# its /fail address: a failure emails the owner at once, and so does a day with no ping at all
+# (this container stopped, the server down). Unset (your computer, CI) = no ping.
+#
 #   backup.sh        run forever: a backup now, then one every 24 hours (the service)
 #   backup.sh once   one backup, then exit (scripts/deploy.sh runs it before every deploy)
 set -u
 KEEP_DAYS="${BACKUP_KEEP_DAYS:-14}"
+
+# Tells the alert service how the backup went: "" = success, /fail = failed. Three tries, because one
+# lost ping would mean a false alarm a day later. Never fails the backup itself, and never prints the
+# URL: whoever has it can fake a "backup OK".
+tell_alert_service() {
+  [ -n "${BACKUP_PING_URL:-}" ] || return 0
+  url="${BACKUP_PING_URL%/}$1" # a trailing / would make /fail into //fail
+  for try in 1 2 3; do
+    if wget -q -T 10 -O /dev/null "$url"; then
+      echo "backup: alert service told (${1:-success})"
+      return 0
+    fi
+    [ "$try" -lt 3 ] && sleep 5
+  done
+  echo "backup: could not reach the alert service" >&2
+}
 
 backup_once() {
   file="/backups/harmonysmiles-$(date -u +%Y%m%d-%H%M%S).dump"
@@ -21,9 +42,11 @@ backup_once() {
   else
     rm -f "$file.tmp"
     echo "backup: FAILED" >&2
+    tell_alert_service /fail
     return 1
   fi
   find /backups -name 'harmonysmiles-*.dump' -mtime +"$KEEP_DAYS" -delete
+  tell_alert_service ""
 }
 
 if [ "${1:-}" = "once" ]; then

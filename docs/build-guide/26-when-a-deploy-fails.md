@@ -29,6 +29,7 @@ Renaming a column in one step breaks the previous release, for a rollback and fo
 - **Retention that can empty itself.** "Delete off-site dumps older than 30 days" is safe while new dumps arrive. If they stop (unnoticed), it deletes the oldest remaining one every run until the bucket is empty. Now the newest 10 always stay, however old. The test used a fake `rclone` (a 5-line script first in `PATH`) and a list of dump names: 12 old + 1 new deletes 3; 12 old and no new ones deletes 2 and then nothing, ever.
 - **A key that can delete.** Retention needs delete rights, so whoever breaks into the server has them too. An R2 *bucket lock* makes the bucket itself refuse to delete a dump younger than 30 days, whoever asks.
 - **Check every setting you need**, the secret too: an empty one passed the start check and then failed every copy with an error that named none.
+- **Silence is the failure nobody sees** (R26). All of the above still only writes to `dc logs`. A *dead-man's switch* turns that around: instead of the server reporting problems (which it can't do if it's down), it reports **success**, and an outside service (healthchecks.io) emails you when a success is *missing*: a failed dump pings `/fail` at once, and a day with no ping at all (container stopped, server off) raises the alarm after 26 hours. The ping is retried 3 times, because a single lost ping is a false alarm, and it never fails the backup itself: the dump matters more than the message about it.
 
 ## 5. Two timers (R23)
 
