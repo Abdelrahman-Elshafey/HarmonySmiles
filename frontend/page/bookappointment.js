@@ -114,10 +114,10 @@ async function loadSlotsForDate(date) {
 
   try {
     const response = await fetch(`${API_BASE_URL}/available-slots?date=${date}`);
-    const data = await response.json();
+    const data = await readApiJson(response);
 
     if (!response.ok) {
-      throw new Error(data.message || 'Could not load available times');
+      throw new Error(data.message || SERVER_UNAVAILABLE);
     }
 
     setTimeOptions(data.data, data.data.length === 0 ? 'No available times for this date' : 'Select a time');
@@ -212,13 +212,13 @@ form.addEventListener('submit', async (event) => {
       body: JSON.stringify(payload),
     });
 
-    const data = await response.json();
+    const data = await readApiJson(response);
 
     if (!response.ok) {
       if (Array.isArray(data.errors)) {
         throw new Error(data.errors.map((issue) => issue.message).join(' '));
       }
-      throw new Error(data.message || 'Booking failed');
+      throw new Error(data.message || SERVER_UNAVAILABLE);
     }
 
     showSuccess(data.message || 'Appointment booked successfully!');

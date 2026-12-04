@@ -90,6 +90,11 @@ services:
       # Start only after the schema (and the API's role) is up to date.
       migrate:
         condition: service_completed_successfully
+    # On `docker stop` (every deploy), Docker sends SIGTERM and, after this long, SIGKILL. The API
+    # lets requests in flight finish and gives up after 10 s on its own (utils/shutdown.ts): the
+    # grace period must be longer, or Docker's kill and the API's own exit race, and a cut-off
+    # request leaves nothing in the log. Docker's default is exactly 10 s.
+    stop_grace_period: 15s
     mem_limit: 256m
 
   # One-off job: applies new migrations as the schema's owner, then (re)grants the API role's rights,
@@ -158,6 +163,7 @@ services:
     environment:
       OFFSITE_S3_BUCKET: ${OFFSITE_S3_BUCKET:-}
       OFFSITE_KEEP_DAYS: ${OFFSITE_KEEP_DAYS:-30}
+      OFFSITE_KEEP_MIN: ${OFFSITE_KEEP_MIN:-10}
       # rclone builds its "r2" remote from these variables (no config file to manage).
       RCLONE_CONFIG_R2_TYPE: s3
       RCLONE_CONFIG_R2_PROVIDER: Cloudflare

@@ -1,6 +1,7 @@
 import pg, { type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePool, getClient } from '../config/db.js';
+import { env } from '../config/env.js';
 import { resetTables } from '../test/helpers.js';
 import { syncAppRole } from './appRole.js';
 
@@ -11,9 +12,9 @@ const PASSWORD = 'app-role-test-password-1';
 /** Opens a connection as the app role, the way the API connects on the VPS. */
 const connectAsApp = async (password = PASSWORD): Promise<pg.Client> => {
   const client = new pg.Client({
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT),
-    database: process.env.DB_NAME,
+    host: env.DB_HOST,
+    port: env.DB_PORT,
+    database: env.DB_NAME,
     user: ROLE,
     password,
   });

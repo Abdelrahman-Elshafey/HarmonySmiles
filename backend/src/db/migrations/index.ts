@@ -16,6 +16,9 @@ export interface Migration {
  * An explicit list (instead of scanning the folder) is type-checked, ends up in dist/ through the
  * normal build, and makes the order obvious. Migrations are forward-only: to undo something,
  * write a new migration that reverses it.
+ * Each one must keep the PREVIOUS release working ("expand, then contract"): add a column, table or
+ * rule in one release, and remove what it replaces in a later one. The old API keeps running for a
+ * few seconds after `migrate` during a deploy, and a rollback runs it on the new schema for good.
  */
 export const migrations: Migration[] = [
   { name: '0001_initial', up: m0001.up },

@@ -20,7 +20,11 @@ const main = async (): Promise<void> => {
     // The API's timeouts (db.ts) don't fit here: a migration may run long, and a second migrator
     // must wait for the first one's advisory lock, not give up after 5 s.
     await client.query('SET statement_timeout = 0; SET lock_timeout = 0');
-    const applied = reset ? await resetAndMigrate(client) : await runMigrations(client);
+    const { applied, ahead } = reset ? await resetAndMigrate(client) : await runMigrations(client);
+    if (ahead.length > 0) {
+      // Expected right after a rollback; anywhere else it means this code is older than the database.
+      logger.warn(`Database ${env.DB_NAME} is ahead of this code (rollback?): ${ahead.join(', ')} not in this release`);
+    }
     logger.info(
       applied.length > 0
         ? `${reset ? 'Reset, then applied' : 'Applied'}: ${applied.join(', ')}`
