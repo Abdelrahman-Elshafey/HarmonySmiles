@@ -49,10 +49,10 @@ async function adminFetch(path, options = {}) {
     throw new Error('Session expired');
   }
 
-  const data = await response.json().catch(() => ({}));
+  const data = await readApiJson(response);
 
   if (!response.ok) {
-    throw new Error(data.message || 'Request failed');
+    throw new Error(data.message || SERVER_UNAVAILABLE);
   }
 
   return data;

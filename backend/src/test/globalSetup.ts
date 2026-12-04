@@ -1,10 +1,11 @@
 import pg from 'pg';
 import { resetAndMigrate } from '../db/migrator.js';
+import { testDb } from './testDb.js';
 
 // Runs once before the DB tests: creates the test database if needed, then rebuilds it by running
 // every migration on an empty schema, exactly the way a new production database is built.
 export default async function globalSetup(): Promise<void> {
-  const dbName = process.env.DB_NAME ?? '';
+  const dbName = testDb.DB_NAME;
 
   // Safety: these tests wipe tables, so refuse any database not clearly meant for tests.
   if (!dbName.endsWith('_test')) {
@@ -12,10 +13,10 @@ export default async function globalSetup(): Promise<void> {
   }
 
   const connection = {
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT),
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
+    host: testDb.DB_HOST,
+    port: Number(testDb.DB_PORT),
+    user: testDb.DB_USER,
+    password: testDb.DB_PASSWORD,
   };
 
   // Connect to the built-in "postgres" maintenance DB to create ours (a DB can't create itself).

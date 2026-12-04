@@ -19,10 +19,10 @@ document.getElementById('loginForm').addEventListener('submit', async (event) =>
       body: JSON.stringify({ username, password }),
     });
 
-    const data = await response.json();
+    const data = await readApiJson(response);
 
     if (!response.ok) {
-      throw new Error(data.message || 'Login failed');
+      throw new Error(data.message || SERVER_UNAVAILABLE);
     }
 
     setToken(data.token);

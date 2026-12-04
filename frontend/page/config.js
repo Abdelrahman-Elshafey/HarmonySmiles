@@ -7,3 +7,8 @@ const API_BASE_URL =
   location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname)
     ? 'http://localhost:3000/api'
     : '/api';
+
+// Reads an API answer. One that isn't JSON (the gateway's empty 502 while a deploy replaces the API)
+// becomes {}, so the page shows its own message instead of "Unexpected end of JSON input".
+const readApiJson = (response) => response.json().catch(() => ({}));
+const SERVER_UNAVAILABLE = 'The server did not answer. Please try again in a moment.';
