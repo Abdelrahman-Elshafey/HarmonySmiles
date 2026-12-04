@@ -17,7 +17,7 @@ const SLOT_START_MINUTES = Array.from(
 export const CLINIC_SLOT_TIMES: readonly string[] = SLOT_START_MINUTES.map(toTime);
 
 // Free 30-min slots ("HH:MM:SS") for `date`, 10:00-18:00 clinic time. Saturday/Sunday closed. Slots
-// within the minimum notice are left out by the same check the booking validator uses (B28).
+// within the minimum notice are left out by the same check the booking validator uses.
 export const generateAvailableSlots = (date: string, bookedTimes: string[]): string[] => {
   const targetDate = parseISODate(date);
   if (!targetDate || isClinicClosedOn(targetDate)) {

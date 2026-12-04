@@ -1,6 +1,6 @@
 /**
  * One canonical form per phone number: '+' and digits only (the E.164 shape), so the same
- * number typed three ways is still one patient (audit B8):
+ * number typed three ways is still one patient:
  *   '+41 79 123 45 67', '0041791234567', '+41 (0)79 123-45-67'  →  '+41791234567'
  * It doesn't check the result: the validator does that afterwards.
  */

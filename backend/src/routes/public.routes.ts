@@ -9,9 +9,9 @@ import { availableSlotsSchema } from '../middlewares/validators/general.validato
 export const createPublicRouter = (): Router => {
   const router = Router();
 
-  // SECURITY (S1): without a limit, a script could fill every slot of the next month with fake
+  // SECURITY: without a limit, a script could fill every slot of the next month with fake
   // patients (~350 requests). 10 an hour is plenty for a family; the per-phone cap
-  // (2 upcoming bookings, Q3) is checked in the booking service.
+  // (2 upcoming bookings) is checked in the booking service.
   const bookingLimit = limitRequests({
     limit: 10,
     windowMs: HOUR,

@@ -20,9 +20,9 @@ const pool = new pg.Pool({
   // 10 s, not 2 s: a TLS handshake to a remote DB over a real network can take longer than 2 s.
   connectionTimeoutMillis: 10000,
   // Managed Postgres hosts require TLS for external connections; the local Docker DB has no cert.
-  // (Verifying the server certificate is audit item S4.)
+  // (Verifying the server certificate is left for v2.)
   ssl: env.DB_SSL ? { rejectUnauthorized: false } : undefined,
-  // R11: without limits, one stuck query or open transaction holds its connection and locks forever,
+  // Without limits, one stuck query or open transaction holds its connection and locks forever,
   // and every request behind it waits. Set per connection by Postgres itself; errorMiddleware answers
   // a timeout with 503 ("try again"). Every real query here takes milliseconds.
   statement_timeout: 10_000,
@@ -58,7 +58,7 @@ export const checkDatabase = async (): Promise<void> => {
 export const withTransaction = async <T>(fn: (client: PoolClient) => Promise<T>): Promise<T> => {
   const client = await getClient();
 
-  // R10: while a client is checked out, the pool stops listening for its errors. If the connection
+  // While a client is checked out, the pool stops listening for its errors. If the connection
   // drops between queries (a DB restart), the client emits 'error', and an 'error' event nobody
   // listens to crashes the whole process. The failed query or ROLLBACK below reports it anyway.
   const onConnectionError = (err: Error) => logger.warn({ err }, 'database connection lost during a transaction');
@@ -80,7 +80,7 @@ export const withTransaction = async <T>(fn: (client: PoolClient) => Promise<T>)
       await client.query('ROLLBACK');
       releaseHealthy();
     } catch (rollbackError) {
-      // R9: the connection itself is broken (e.g. the DB restarted). Passing an error to release()
+      // The connection itself is broken (e.g. the DB restarted). Passing an error to release()
       // destroys the client instead of handing it to the next request, and we rethrow the
       // original error below: it says what went wrong, the ROLLBACK failure is only a symptom.
       logger.warn({ err: rollbackError }, 'ROLLBACK failed, discarding the connection');

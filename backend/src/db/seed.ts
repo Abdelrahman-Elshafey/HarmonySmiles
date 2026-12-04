@@ -4,7 +4,7 @@ import { createAdminService, resetAdminPasswordService } from '../services/auth.
 // Admin accounts from the command line (there is no admin sign-up page).
 //   npm run seed                        create the admin (skipped if the username exists)
 //   npm run seed:reset-password         set a new password for an existing admin
-// R13: it lives in src/ so it's built into dist/ and the production image, where it runs as
+// It lives in src/ so it's built into dist/ and the production image, where it runs as
 //   node dist/db/seed.js [--reset-password]      (docs/DEPLOYMENT.md, "The first admin")
 // A one-off CLI script, so it reads its two inputs straight from the environment, and prints to
 // the console instead of the logger. The DB settings come from config/env.ts, as for the API.
@@ -21,7 +21,7 @@ const main = async (): Promise<void> => {
     if (!(await resetAdminPasswordService(username, password))) {
       throw new Error(`No admin "${username}": create it first (without --reset-password)`);
     }
-    // S5 (v2): a token already issued stays valid until it expires (8 h at most).
+    // A token already issued stays valid until it expires (8 h at most): ending sessions is for v2.
     console.log(`Password of "${username}" changed. Sessions already open stay valid until they expire (8 h at most).`);
     return;
   }

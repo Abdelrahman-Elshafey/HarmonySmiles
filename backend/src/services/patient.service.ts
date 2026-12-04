@@ -17,7 +17,7 @@ export const listPatientsService = async (filters: ListPatientsFilters): Promise
   const params: unknown[] = [];
 
   if (filters.search) {
-    params.push(containsPattern(filters.search)); // S10: % and _ match literally
+    params.push(containsPattern(filters.search)); // % and _ match literally
     conditions.push(
       `(first_name ILIKE $${params.length} OR last_name ILIKE $${params.length} OR phone ILIKE $${params.length} OR medical_record_number ILIKE $${params.length})`
     );
@@ -36,7 +36,7 @@ export const listPatientsService = async (filters: ListPatientsFilters): Promise
             (${currentYearParam}::int - birth_year) AS age, gender, email, created_at, updated_at
      FROM patients
      ${whereClause}
-     ORDER BY id`, // registration order: MRNs sort as text, so HS-2026-10000 would come before HS-2026-9999 (B10)
+     ORDER BY id`, // registration order: MRNs sort as text, so HS-2026-10000 would come before HS-2026-9999
     params
   );
 
@@ -68,13 +68,13 @@ export interface PatientExport {
 }
 
 /**
- * Everything stored about one patient (S6: the right of access under Swiss nFADP), for an admin to
+ * Everything stored about one patient (the right of access under Swiss nFADP), for an admin to
  * hand over on request. The stored values, not the dashboard's view: birth_year rather than age.
  * One transaction: the data and its audit row ('patient.export') are read and written together,
  * and an unknown id rolls back before anything is logged.
  */
 export const exportPatientService = async (id: number, actor: AdminIdentity): Promise<PatientExport> => {
-  // B23: the same end-of-day rule the profile applies, so the file and the screen agree on statuses.
+  // The same end-of-day rule the profile applies, so the file and the screen agree on statuses.
   await closeFinishedDays();
 
   return withTransaction(async (client) => {

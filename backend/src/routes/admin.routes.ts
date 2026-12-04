@@ -28,14 +28,14 @@ import { MINUTE, limitRequests } from '../middlewares/rateLimit.middleware.js';
 export const createAdminRouter = (): Router => {
   const router = Router();
 
-  // SECURITY (S16): every admin answer holds patient data or a token. no-store keeps it out of the
+  // SECURITY: every admin answer holds patient data or a token. no-store keeps it out of the
   // browser's cache, e.g. on a shared computer at the reception desk.
   router.use((_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
   });
 
-  // SECURITY (S1): slows down password guessing. Only failed attempts count, so an admin
+  // SECURITY: slows down password guessing. Only failed attempts count, so an admin
   // who logs in correctly is never locked out; 10 wrong passwords per 15 minutes per IP.
   const loginLimit = limitRequests({
     limit: 10,

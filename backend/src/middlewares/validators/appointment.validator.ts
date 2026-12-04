@@ -11,12 +11,12 @@ import { CLINIC_SLOT_TIMES } from '../../utils/generateSlots.js';
 import { isoDate, phone } from './common.js';
 
 // Every max() below matches its column in the DB (patients/appointments), so a value that passes
-// here also fits there (audit B3). Change both together.
+// here also fits there. Change both together.
 export const createAppointmentSchema = z
   .object({
     body: z
       .object({
-        // Patient. Q8 (B25): any non-blank name; a minimum of 3 refused real names such as Li, Wu or Ng.
+        // Patient. Any non-blank name: a minimum of 3 refused real names such as Li, Wu or Ng.
         first_name: z
           .string({ error: 'First name is required' })
           .trim()
@@ -31,7 +31,7 @@ export const createAppointmentSchema = z
 
         phone,
 
-        // The upper bound is checked per request: a limit computed once at startup goes stale on 1 January (B9).
+        // The upper bound is checked per request: a limit computed once at startup goes stale on 1 January.
         birth_year: z.coerce
           .number({ error: 'Birth year is required' })
           .int('Birth year must be an integer')
@@ -57,7 +57,7 @@ export const createAppointmentSchema = z
         // Appointment
         appointment_date: isoDate('Appointment date is required'),
 
-        // Only real slots: a 10:15 booking would overlap the 10:00 and 10:30 patients (B1).
+        // Only real slots: a 10:15 booking would overlap the 10:00 and 10:30 patients.
         appointment_time: z
           .string({ error: 'Appointment time is required' })
           .refine((time) => CLINIC_SLOT_TIMES.includes(time), {
