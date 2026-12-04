@@ -105,18 +105,12 @@ jobs:
           docker compose -f compose.prod.yml --env-file .env.prod.example exec -T gateway wget -qO- http://127.0.0.1/api/health/db
           docker compose -f compose.prod.yml --env-file .env.prod.example exec -T gateway wget -qO /dev/null http://127.0.0.1/
 
-      # The 404 page comes from Caddy's error route, which once went out without the security headers.
-      # Asked from the api container with Node's fetch: busybox wget prints no headers on an error status.
-      # The API from outside, the way the pages use it (api-tests/): booking, login, the admin
-      # workflow, and the gateway's own headers (incl. on a 404). A throwaway admin from the seed.
+      # The API from outside, the way the pages use it (api-tests/): every route's answer against the
+      # contract, the admin workflow on past appointments (SQL fixtures), the gateway's own headers
+      # (incl. on a 404), and the outages (database down, API down). run.sh starts its own throwaway
+      # copy of the stack (project harmonysmiles-apitest, images cached by the step above) and removes it.
       - name: Black-box API tests
-        env:
-          API_TEST_ADMIN_USERNAME: ci-api-tests
-          API_TEST_ADMIN_PASSWORD: ci-api-tests-password
-        run: |
-          docker compose -f compose.prod.yml --env-file .env.prod.example exec -T \
-            -e ADMIN_USERNAME="$API_TEST_ADMIN_USERNAME" -e ADMIN_PASSWORD="$API_TEST_ADMIN_PASSWORD" api node dist/db/seed.js
-          sh api-tests/run.sh
+        run: sh api-tests/run.sh
 
       - name: Logs (on failure)
         if: failure()

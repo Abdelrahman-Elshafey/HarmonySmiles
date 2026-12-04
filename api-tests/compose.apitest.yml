@@ -1,0 +1,8 @@
+# Added on top of compose.prod.yml by run.sh, for the throwaway test stack (project harmonysmiles-apitest).
+# The production file joins the gateway to the external network edge-harmonysmiles, which the local
+# stack's edge also uses: a second gateway there, under the same alias, would take some of the local
+# stack's traffic. Here the edge network belongs to the test stack, so `down` removes it with the rest.
+networks:
+  edge:
+    name: harmonysmiles-apitest_edge
+    external: false

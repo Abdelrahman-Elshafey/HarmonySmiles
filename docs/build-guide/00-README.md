@@ -64,7 +64,7 @@ Read them in order — each one assumes you've done the previous ones.
 | [24](24-third-pass-review-fixes.md) | Third-Pass Review Fixes | `lpad` that cuts, ids checked against the real column type, a sweep that logs once under concurrency (`FOR UPDATE`), DB timeouts and 503, who gets the blame (400 vs 500), logs without patient data, failing closed, and answers that reveal nothing |
 | [25](25-moving-to-the-vps.md) | Moving to the VPS | A Docker image in two stages, a stack with no published ports behind a shared edge, one origin (no CORS), a CSP for the pages, proxy hops, a database role with only the rights it needs, backups that are tested by restoring, and memory limits on a shared server |
 | [26](26-when-a-deploy-fails.md) | When a Deploy Fails | Ordering steps so a failure leaves nothing behind, a shell `trap` that undoes a half-done deploy, "expand, then contract" migrations so a rollback works, backup checks that don't depend on luck, retention that can't empty a bucket, two racing timers, and a test tool that lied |
-| [27](27-black-box-api-tests.md) | Black-Box API Tests | Testing from the outside: HTTP only, through the gateway; a negative control; many visitors from one machine; real time without flaky tests |
+| [27](27-black-box-api-tests.md) | Black-Box API Tests | Testing from the outside: HTTP only, through the gateway; a throwaway stack per run; arrange in SQL, act over HTTP; a strict contract; outages; negative controls; many visitors from one machine; real time without flaky tests |
 
 ## A note on "why," repeated throughout
 
