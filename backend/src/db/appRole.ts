@@ -1,7 +1,7 @@
 import pg, { type ClientBase } from 'pg';
 
 /**
- * S14: the API's own database role, with only the rights it needs. Run by the migrate step (as the
+ * The API's own database role, with only the rights it needs. Run by the migrate step (as the
  * schema's owner) after every migration run, so tables added later are covered too.
  *
  * Why: the role that owns a table may do anything to it: drop the audit log's append-only trigger,

@@ -40,7 +40,7 @@ export const createApp = ({
   // project's gateway). The rate limits count by req.ip.
   app.set('trust proxy', trustProxyHops);
 
-  // SECURITY (S8): protective headers (nosniff, no framing, no X-Powered-By, ...). HSTS is left to
+  // SECURITY: protective headers (nosniff, no framing, no X-Powered-By, ...). HSTS is left to
   // the server's edge, which does HTTPS.
   app.use(helmet({ strictTransportSecurity: false }));
 
@@ -58,12 +58,12 @@ export const createApp = ({
       autoLogging: { ignore: (req) => /^\/(api\/)?health(\/|\?|$)/.test(req.url ?? '') },
       // Log only what helps debugging. Full headers would repeat on every line and include the token.
       serializers: {
-        // R8: req.raw.ip is Express's client IP, which honors 'trust proxy'. remoteAddress would be
+        // req.raw.ip is Express's client IP, which honors 'trust proxy'. remoteAddress would be
         // the socket's peer: behind a proxy, that's the proxy for every request.
         req: (req: { id: string; method: string; url: string; raw: Request }) => ({
           id: req.id,
           method: req.method,
-          // S15: path only. A query string can hold patient data (admin searches by name or phone).
+          // Path only. A query string can hold patient data (admin searches by name or phone).
           url: req.url.split('?')[0],
           ip: req.raw.ip,
         }),
@@ -71,16 +71,16 @@ export const createApp = ({
       },
     }),
   );
-  // SECURITY (S3): only the clinic's own website may call the API from a browser. CORS doesn't
+  // SECURITY: only the clinic's own website may call the API from a browser. CORS doesn't
   // stop curl or scripts (the rate limits do that); it stops other sites using a visitor's browser.
-  // R18: on the VPS the site and the API share one origin, so production needs no list: without
+  // On the VPS the site and the API share one origin, so production needs no list: without
   // one it sends no CORS headers at all, and browsers refuse every other site. Locally the pages
   // come from another port than the API, so there "no list" means any origin.
   if (corsOrigins) app.use(cors({ origin: corsOrigins }));
   else if (!production) app.use(cors());
   app.use(express.json());
 
-  // B31: served twice. /health for the container's own health check (Docker calls the API
+  // Served twice. /health for the container's own health check (Docker calls the API
   // directly), /api/health for checks from outside: the gateway only forwards /api/* to the API.
   const health = Router();
   // Liveness: the process runs. Cheap, never touches the DB (what a platform's health check polls).

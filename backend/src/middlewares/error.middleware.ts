@@ -12,7 +12,7 @@ const REJECTED_VALUE_MESSAGES: Record<string, string> = {
   '22008': 'Invalid date or time', // datetime_field_overflow (e.g. 31 February)
 };
 
-// B27: only these CHECKs guard values a client sends. Any other CHECK (e.g. check_audit_action)
+// Only these CHECKs guard values a client sends. Any other CHECK (e.g. check_audit_action)
 // guards values the server writes itself, so breaking it is a server bug: a 500, not "your fault".
 const CLIENT_INPUT_CHECKS = new Set([
   'check_appointment_slot', 'check_phone_format', 'check_birth_year', 'check_names_not_blank',
@@ -22,10 +22,10 @@ const CLIENT_INPUT_CHECKS = new Set([
 const isRejectedClientValue = (error: DatabaseError): boolean =>
   error.code === '23514' ? CLIENT_INPUT_CHECKS.has(error.constraint ?? '') : Boolean(error.code && REJECTED_VALUE_MESSAGES[error.code]);
 
-// R11: the DB timeouts (db.ts) end a stuck statement with one of these. Nothing is broken: try again.
+// The DB timeouts (db.ts) end a stuck statement with one of these. Nothing is broken: try again.
 const BUSY_CODES = new Set(['57014', '55P03']); // query_canceled (statement_timeout), lock_not_available (lock_timeout)
 
-// S15: a DatabaseError's `detail` repeats the row's values ("Key (phone)=(+4179…)"), and `where`/`query`
+// A DatabaseError's `detail` repeats the row's values ("Key (phone)=(+4179…)"), and `where`/`query`
 // can too. Log what identifies the failure, never the patient data behind it.
 const forLog = (error: unknown): unknown =>
   error instanceof DatabaseError

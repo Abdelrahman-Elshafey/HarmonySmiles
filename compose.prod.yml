@@ -166,7 +166,9 @@ services:
       OFFSITE_S3_BUCKET: ${OFFSITE_S3_BUCKET:-}
       OFFSITE_KEEP_DAYS: ${OFFSITE_KEEP_DAYS:-30}
       OFFSITE_KEEP_MIN: ${OFFSITE_KEEP_MIN:-10}
-      # rclone builds its "r2" remote from these variables (no config file to manage).
+      # rclone builds its "r2" remote from these variables (no config file to manage). An empty
+      # config file, so it doesn't print "Config file … not found" on every run.
+      RCLONE_CONFIG: /dev/null
       RCLONE_CONFIG_R2_TYPE: s3
       RCLONE_CONFIG_R2_PROVIDER: Cloudflare
       RCLONE_CONFIG_R2_ENDPOINT: ${OFFSITE_S3_ENDPOINT:-}

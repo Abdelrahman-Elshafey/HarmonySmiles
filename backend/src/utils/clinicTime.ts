@@ -21,7 +21,7 @@ export const getMaxBookableDate = (): Date => {
   return new Date(now.getFullYear(), targetMonth, Math.min(now.getDate(), lastDayOfTargetMonth));
 };
 
-// The admin list's date_range presets: the validator's z.enum and the type both come from this list (D2).
+// The admin list's date_range presets: the validator's z.enum and the type both come from this list.
 export const DATE_RANGE_PRESETS = ['today', 'tomorrow', 'week', 'month', 'upcoming', 'previous'] as const;
 export type DateRangePreset = (typeof DATE_RANGE_PRESETS)[number];
 
@@ -76,7 +76,7 @@ const appointmentStart = (date: string, time: string, minutesBefore = 0): Date =
 export const hasAppointmentDateTimePassed = (date: string, time: string): boolean =>
   getClinicNow() >= appointmentStart(date, time);
 
-// Q10 (B28): a booking needs this much notice, so nobody books 10:00 at 09:59 before the clinic can see it.
+// A booking needs this much notice, so nobody books 10:00 at 09:59 before the clinic can see it.
 export const MIN_BOOKING_NOTICE_MINUTES = 60;
 
 // Too late to book: the slot starts in less than MIN_BOOKING_NOTICE_MINUTES (exactly that much is fine).

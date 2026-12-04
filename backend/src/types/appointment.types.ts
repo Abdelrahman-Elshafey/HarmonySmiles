@@ -3,7 +3,7 @@ import type { ALLOWED_APPOINTMENT_STATUSES } from '../constants/appointment.cons
 import type { createAppointmentSchema } from '../middlewares/validators/appointment.validator.js';
 import type { Patient } from './patient.types.js';
 
-// D2: derived from the list, so adding a status means changing one place (plus a migration for the CHECK).
+// Derived from the list, so adding a status means changing one place (plus a migration for the CHECK).
 export type AppointmentStatus = (typeof ALLOWED_APPOINTMENT_STATUSES)[number];
 
 export interface Appointment {
@@ -31,9 +31,9 @@ export interface PatientProfile {
 }
 
 // The booking as the validator hands it over (trimmed, phone normalized, '' email -> undefined).
-// Derived from the schema (D2/D4): a hand-written copy had already drifted (email?: string vs
+// Derived from the schema: a hand-written copy had already drifted (email?: string vs
 // string | undefined), and handle() refused to compile until they matched.
 export type CreateAppointmentDTO = z.output<typeof createAppointmentSchema>['body'];
 
-// POST /api/appointments returns only this (S7): no internal ids.
+// POST /api/appointments returns only this: no internal ids.
 export type BookingConfirmation = Pick<Appointment, 'appointment_date' | 'appointment_time' | 'status'>;

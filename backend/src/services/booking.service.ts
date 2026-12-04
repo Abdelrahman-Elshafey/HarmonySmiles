@@ -1,4 +1,4 @@
-// The public side of appointments (D5): booking and free slots. Admin work on appointments lives
+// The public side of appointments: booking and free slots. Admin work on appointments lives
 // in appointmentAdmin.service.ts.
 import { DatabaseError, type PoolClient } from 'pg';
 import { query, withTransaction } from '../config/db.js';
@@ -8,13 +8,13 @@ import { AppError } from '../utils/AppError.js';
 import { getClinicNow, getClinicNowDateTime } from '../utils/clinicTime.js';
 import { generateAvailableSlots } from '../utils/generateSlots.js';
 
-// Who a booking belongs to (Q1): same phone + first name + last name + birth year = the same patient
+// Who a booking belongs to: same phone + first name + last name + birth year = the same patient
 // (names compared case-insensitively), otherwise a new patient. One statement does both cases:
 // INSERT, or on conflict with unique_patient_identity, a no-op UPDATE (DO NOTHING would return no
 // row). Either way RETURNING gives the id, and concurrent bookings by one new patient can't create two rows.
-// S12 (Q11): a returning patient's stored data is never changed by a booking: the identity isn't a
+// A returning patient's stored data is never changed by a booking: the identity isn't a
 // secret, so anyone could otherwise replace a patient's email. Changing it is an admin's job (v2).
-// B21: lpad() also *cuts* longer text to the given length (id 10000 became '1000', a duplicate MRN),
+// lpad() also *cuts* longer text to the given length (id 10000 became '1000', a duplicate MRN),
 // so pad to at least 4 digits but never fewer than the id has.
 const UPSERT_PATIENT_SQL = `
   INSERT INTO patients (id, medical_record_number, first_name, last_name, phone, birth_year, gender, email)
@@ -28,7 +28,7 @@ const UPSERT_PATIENT_SQL = `
   RETURNING id
 `;
 
-// Q3 (S1): a phone may hold at most this many upcoming (Pending/Confirmed, not yet started)
+// A phone may hold at most this many upcoming (Pending/Confirmed, not yet started)
 // appointments, counted over every patient on that phone, so a family can't be used to get around it.
 export const MAX_UPCOMING_BOOKINGS_PER_PHONE = 2;
 
@@ -54,7 +54,7 @@ const assertBookingCapNotReached = async (client: PoolClient, phone: string): Pr
 
   if ((result.rows[0]?.upcoming ?? 0) >= MAX_UPCOMING_BOOKINGS_PER_PHONE) {
     throw new AppError(
-      // S19 (Q12): neutral. Naming the cap would tell anyone that this phone has upcoming visits.
+      // Neutral. Naming the cap would tell anyone that this phone has upcoming visits.
       'We could not book this appointment online. Please call the clinic to book it.',
       409
     );
@@ -66,7 +66,7 @@ export const createAppointmentService = async (data: CreateAppointmentDTO): Prom
     return await withTransaction(async (client) => {
       await assertBookingCapNotReached(client, data.phone);
 
-      // The MRN year is the clinic's year, not the DB server's (B11: UTC is still last year on 1 Jan at 00:30 in Zurich).
+      // The MRN year is the clinic's year, not the DB server's (UTC is still last year on 1 Jan at 00:30 in Zurich).
       const patientRes = await client.query<{ id: number }>(UPSERT_PATIENT_SQL, [
         data.first_name,
         data.last_name,
@@ -82,7 +82,7 @@ export const createAppointmentService = async (data: CreateAppointmentDTO): Prom
       }
 
       // Only what the confirmation needs: internal ids (patient_id, id) would reveal how many
-      // patients and bookings the clinic has (S7).
+      // patients and bookings the clinic has.
       const appointmentRes = await client.query<BookingConfirmation>(
         `INSERT INTO appointments (patient_id, appointment_date, appointment_time, visit_reason, notes)
          VALUES ($1, $2, $3, $4, $5)
@@ -97,7 +97,7 @@ export const createAppointmentService = async (data: CreateAppointmentDTO): Prom
       return booking;
     });
   } catch (error: unknown) {
-    // Two people can see the same free slot; the second INSERT hits the partial unique index (B13).
+    // Two people can see the same free slot; the second INSERT hits the partial unique index.
     if (error instanceof DatabaseError && error.constraint === 'unique_active_appointment') {
       throw new AppError('This time was just booked by someone else. Please pick another slot.', 409);
     }

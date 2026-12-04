@@ -8,7 +8,7 @@ export const isoDate = (requiredMessage: string) =>
     .string({ error: requiredMessage })
     .refine((value) => parseISODate(value) !== null, 'Date must be a real date in YYYY-MM-DD format');
 
-// B22: ids are SERIAL, a Postgres `integer`. A larger number would reach the DB and fail there ("integer
+// Ids are SERIAL, a Postgres `integer`. A larger number would reach the DB and fail there ("integer
 // out of range", a 500). Plain digits only: z.coerce.number() also took '1e3', '0x10' and '+5'.
 export const MAX_DB_ID = 2_147_483_647;
 export const dbId = (name: string) =>

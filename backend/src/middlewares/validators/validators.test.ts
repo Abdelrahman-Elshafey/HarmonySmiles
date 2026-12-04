@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppointmentSchema } from './appointment.validator.js';
 import { availableSlotsSchema } from './general.validator.js';
+import { loginSchema } from './login.validator.js';
 import { MONDAY_9AM_ZURICH, bookingBody, setNow } from '../../test/helpers.js';
 
 // `it.fails` = a known bug from docs/CODE_AUDIT.md: the test describes the *correct* behavior and
@@ -117,5 +118,26 @@ describe('availableSlotsSchema', () => {
     expect(slots('2026-03-32').error?.issues.map((issue) => issue.message)).toEqual([
       'Date must be a real date in YYYY-MM-DD format',
     ]);
+  });
+});
+
+describe('loginSchema', () => {
+  const login = (username: string, password: string) => loginSchema.safeParse({ body: { username, password } });
+  const messages = (username: string, password: string) => login(username, password).error?.issues.map((issue) => issue.message);
+
+  it('accepts a normal login, and the limits themselves', () => {
+    expect(login('admin', 'a-long-enough-password').success).toBe(true);
+    expect(login('a'.repeat(50), 'p'.repeat(72)).success).toBe(true);
+  });
+
+  it('S24: a username longer than its column (50) is refused', () => {
+    expect(messages('a'.repeat(51), 'whatever-password')).toEqual(['Username is too long']);
+  });
+
+  it('S24: a password over the 72 bytes bcrypt reads is refused, counted in bytes, not characters', () => {
+    expect(messages('admin', 'p'.repeat(73))).toEqual(['Password is too long']);
+    // "é" is 2 bytes in UTF-8: 37 of them are 74 bytes but only 37 characters.
+    expect(messages('admin', 'é'.repeat(37))).toEqual(['Password is too long']);
+    expect(login('admin', 'é'.repeat(36)).success).toBe(true);
   });
 });

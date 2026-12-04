@@ -2,6 +2,7 @@ import bcrypt from 'bcrypt';
 import { query } from '../config/db.js';
 import { signToken } from '../utils/jwt.js';
 import { AppError } from '../utils/AppError.js';
+import { ADMIN_PASSWORD_MAX_BYTES, ADMIN_PASSWORD_MIN_LENGTH } from '../constants/auth.constants.js';
 import type { AdminIdentity, LoginInput, LoginResult } from '../types/auth.types.js';
 import type { AdminWithPassword } from '../types/admin.types.js';
 
@@ -11,12 +12,8 @@ export const findAdminByIdService = async (id: number): Promise<{ id: number; us
   return res.rows[0];
 };
 
-// bcrypt's cost, for the seed's hashes and the dummy below alike (D9).
+// bcrypt's cost, for the seed's hashes and the dummy below alike.
 export const BCRYPT_ROUNDS = 10;
-
-export const ADMIN_PASSWORD_MIN_LENGTH = 12;
-// bcrypt only uses the first 72 bytes of a password and silently ignores the rest.
-export const ADMIN_PASSWORD_MAX_BYTES = 72;
 
 /** The reason an admin password is refused, or undefined if it's fine. Checked before anything is hashed. */
 export const adminPasswordProblem = (password: string): string | undefined => {
@@ -47,7 +44,7 @@ export const createAdminService = async (username: string, password: string): Pr
   return res.rows.length > 0;
 };
 
-/** R13: sets a new password for an existing admin. Returns false if there is no such admin. */
+/** Sets a new password for an existing admin. Returns false if there is no such admin. */
 export const resetAdminPasswordService = async (username: string, password: string): Promise<boolean> => {
   const res = await query('UPDATE admins SET password_hash = $2 WHERE username = $1 RETURNING id', [
     username,

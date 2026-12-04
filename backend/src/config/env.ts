@@ -11,7 +11,7 @@ if (process.env.NODE_ENV !== 'test' && existsSync('.env')) process.loadEnvFile('
  * This is the only file that reads process.env.
  */
 const envSchema = z.object({
-  // S18: no default. A default of 'development' meant a production server that forgot it allowed
+  // No default. A default of 'development' meant a production server that forgot it allowed
   // any CORS origin and let db:reset run: a missing NODE_ENV must stop the start instead.
   NODE_ENV: z.enum(['development', 'test', 'production'], {
     error: 'NODE_ENV is required: development, test or production',
@@ -31,8 +31,8 @@ const envSchema = z.object({
   // SECURITY: anyone who knows the secret can sign admin tokens. 32+ characters, e.g. `openssl rand -hex 32`.
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters (e.g. openssl rand -hex 32)'),
 
-  // SECURITY (S3): other websites allowed to call the API from a browser, comma-separated, e.g.
-  // "http://localhost:5500". R18: unset = same-origin only in production (the VPS serves site and API
+  // SECURITY: other websites allowed to call the API from a browser, comma-separated, e.g.
+  // "http://localhost:5500". Unset = same-origin only in production (the VPS serves site and API
   // on one origin), any origin elsewhere (local dev). See createApp().
   CORS_ORIGINS: z
     .string()
@@ -51,7 +51,7 @@ const envSchema = z.object({
   // number: anyone could then fake that header and get a fresh limit with every request.
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(0),
 
-  // SECURITY (S14): read only by the migrate step, which connects as the schema's owner. When set, it
+  // SECURITY: read only by the migrate step, which connects as the schema's owner. When set, it
   // creates/updates this login role and grants it only what the API needs (db/appRole.ts); the API
   // itself then connects as it (its own DB_USER). Unset = one role for everything (local dev, tests).
   DB_APP_USER: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/, 'DB_APP_USER must be a lowercase Postgres role name').optional(),

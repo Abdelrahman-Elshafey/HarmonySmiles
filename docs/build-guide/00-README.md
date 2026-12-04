@@ -34,6 +34,8 @@ This matters because it's also *why the code is organized the way it is*. Once y
 
 Read them in order — each one assumes you've done the previous ones.
 
+**Two halves.** Parts **01–13** are the **history**: how the first version was built, kept as written (the owner's decision in Stage 11), because the mistakes and their fixes are half of what they teach. Much of their code was replaced later; the note at the top of each says which part replaced it. Parts **14–26** describe the code as it is today, stage by stage. To understand today's design without the history, read [ARCHITECTURE](../ARCHITECTURE.md) and then Parts 14–26.
+
 | Part | Title | What you'll build |
 |---|---|---|
 | [01](01-project-setup-and-tooling.md) | Project Setup & Tooling | An empty but correctly configured TypeScript/ESM Node project — the single most silently-broken step if done wrong |

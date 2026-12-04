@@ -1,7 +1,7 @@
 import type { Request, RequestHandler, Response } from 'express';
 import type { z, ZodType } from 'zod';
 
-/** What every route schema describes: some of body, query and params (D4). */
+/** What every route schema describes: some of body, query and params. */
 type RequestSchema = ZodType<{ body?: unknown; query?: unknown; params?: unknown }>;
 
 /**

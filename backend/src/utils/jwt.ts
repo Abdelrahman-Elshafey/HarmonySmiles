@@ -5,7 +5,7 @@ import type { AdminIdentity } from '../types/auth.types.js';
 
 // JWT_SECRET is validated at startup (config/env.ts): present and at least 32 characters.
 
-// SECURITY (S5, Q4): one working day. A stolen token stops working by the evening, and the
+// SECURITY: one working day. A stolen token stops working by the evening, and the
 // auth middleware also refuses it as soon as its admin is deleted.
 export const TOKEN_LIFETIME = '8h';
 

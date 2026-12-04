@@ -22,7 +22,7 @@ export const authMiddleware = async (req: Request, _res: Response, next: NextFun
     return;
   }
 
-  // SECURITY (S5, Q4): a signature alone can't say the admin still exists, so ask the DB on every
+  // SECURITY: a signature alone can't say the admin still exists, so ask the DB on every
   // request (one indexed primary-key lookup). A DB error is passed on as a 500, not a fake 401.
   try {
     const admin = await findAdminByIdService(payload.adminId);

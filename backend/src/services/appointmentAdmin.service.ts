@@ -1,4 +1,4 @@
-// The admin side of appointments (D5): the end-of-day sweep, lists, the status-transition table and
+// The admin side of appointments: the end-of-day sweep, lists, the status-transition table and
 // deletes, each change written to the audit log. The public booking lives in booking.service.ts.
 import { query } from '../config/db.js';
 import { ACTIVE_STATUSES, APPOINTMENT_COLUMNS, APPOINTMENT_COLUMNS_A } from '../constants/appointment.constants.js';
@@ -15,10 +15,10 @@ import {
 } from '../utils/clinicTime.js';
 import { containsPattern } from '../utils/sql.js';
 
-// Q2: once an appointment's day has ended, a Confirmed one the clinic didn't close becomes NoShow,
+// Once an appointment's day has ended, a Confirmed one the clinic didn't close becomes NoShow,
 // and a Pending one nobody confirmed becomes Cancelled. It runs lazily before admin reads, status
 // changes and exports (no cron job needed), and the UPDATE touches only stale rows.
-// B26 (Q9): each change gets a system audit row (no admin) in the same statement, like an admin's.
+// Each change gets a system audit row (no admin) in the same statement, like an admin's.
 // FOR UPDATE: when two requests sweep at once, the second waits, then finds the rows already
 // closed, so nothing is changed or logged twice.
 const AUTO_CLOSE: AuditAction = 'appointment.auto-close';
@@ -60,7 +60,7 @@ export const listAppointmentsService = async (filters: ListAppointmentsFilters):
   }
 
   if (filters.search) {
-    params.push(containsPattern(filters.search)); // S10: % and _ match literally
+    params.push(containsPattern(filters.search)); // % and _ match literally
     conditions.push(
       `(p.first_name ILIKE $${params.length} OR p.last_name ILIKE $${params.length} OR p.phone ILIKE $${params.length})`
     );
@@ -108,7 +108,7 @@ export const listAppointmentsByPatientIdService = async (patientId: number): Pro
     [patientId]
   );
 
-  // By date *and* time: at 15:00, today's 09:00 appointment is already past (B12).
+  // By date *and* time: at 15:00, today's 09:00 appointment is already past.
   const isPast = (a: Appointment) => hasAppointmentDateTimePassed(a.appointment_date, a.appointment_time);
 
   return {
@@ -121,7 +121,7 @@ export type StatusAction = 'confirm' | 'cancel' | 'complete' | 'no-show';
 
 interface Transition {
   to: AppointmentStatus;
-  /** The only statuses this action may start from (B6). */
+  /** The only statuses this action may start from. */
   from: readonly AppointmentStatus[];
   /** 'started': the slot's start time has arrived. 'dayNotOver': the appointment's day hasn't ended. */
   when?: 'started' | 'dayNotOver';
@@ -141,8 +141,8 @@ export const STATUS_TRANSITIONS: Record<StatusAction, Transition> = {
 
 /**
  * Changes the status in ONE statement: the rules are part of the UPDATE's WHERE, so nothing can
- * change between checking and writing (B7: a SELECT, a JS check and then an UPDATE would race).
- * The same statement writes the audit log row (S6), so a change can't happen without its record.
+ * change between checking and writing (a SELECT, a JS check and then an UPDATE would race).
+ * The same statement writes the audit log row, so a change can't happen without its record.
  * Only when no row matched do we look at the row, to tell 404 (no such id) from 409 (rule broken).
  */
 export const changeAppointmentStatus = async (
@@ -150,13 +150,13 @@ export const changeAppointmentStatus = async (
   action: StatusAction,
   actor: AdminIdentity
 ): Promise<Appointment> => {
-  // B18: apply Q2 first, so the answer doesn't depend on whether someone loaded the dashboard before.
+  // Apply the end-of-day rule first, so the answer doesn't depend on whether someone loaded the dashboard before.
   await closeFinishedDays();
 
   const rule = STATUS_TRANSITIONS[action];
   const { date, time } = getClinicNowDateTime();
 
-  // B27: typed, so a new action without its AUDIT_ACTIONS entry (and migration) doesn't compile.
+  // Typed, so a new action without its AUDIT_ACTIONS entry (and migration) doesn't compile.
   const auditAction: AuditAction = `appointment.${action}`;
   const params: unknown[] = [id, rule.to, rule.from, actor.adminId, actor.username, auditAction];
   let timeCondition = '';
