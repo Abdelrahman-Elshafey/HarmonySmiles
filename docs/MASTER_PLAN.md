@@ -127,12 +127,21 @@ Small, after Stage 0b. S24 (login input limits, with a test), D12 (comments with
 
 Other fourth-pass items: **B30, S22, S23** go to the **frontend pass** with the collaborator (their files), together with the rest of T7. **T9, T11** are the owner's (GitHub settings, a license). **S25, S26** wait for **v2**. T13 is a won't-fix for history, and a rule for future stages.
 
-### Possible later stage: the API in C# / ASP.NET Core (`stage-12-dotnet`). Not decided
+### Stage 12: Black-box API tests (`stage-12-api-tests`). Fixes T14
+Tests that use the API only the way the browser does: plain HTTP to a running server, never importing its code. Planned 2026-12-04, about 1–2 days. **Tests only:** no change to the backend, frontend, database or deploy.
+- **Where:** a top-level `api-tests/` folder with its own `package.json` (TypeScript, Vitest, `fetch`), outside `backend/` so it outlives any backend. The server's address comes from one setting (`API_TEST_URL`), e.g. the local production stack.
+- **What:** the contract the frontend depends on, endpoint by endpoint: status codes, the `{ success, message, data }` shape, the messages the pages show. Booking (201, the 409 on a taken slot, validation 400s, the 2-booking cap), slots, login (success, 401, the S24 limits), admin auth (401 without a token), status changes and their 409s, patients, export, audit log, the JSON 404, and through the gateway: the security headers on pages and 404s, the empty 502 the pages must survive.
+- **The hard part, time:** the server's clock can't be frozen from outside (the white-box tests use `setNow`), so tests use real dates: the next weekday with free slots, past the 1-hour notice, never a weekend. Rules that need "the day has ended" (the sweep, no-show) stay in the white-box tests.
+- **Data:** a throwaway stack with an empty database and a test admin made by the seed; each test makes its own patients (unique phones), so the order doesn't matter.
+- **CI:** one step in the `stack` job, after the smoke test.
+- **Why now:** it tests the real chain (gateway → API → database), which today's tests don't; it would have caught S28 and B32. And it's step 2 of Stage 13: a C# backend is done when it passes the same tests.
+
+### Possible later stage 13: the API in C# / ASP.NET Core (`stage-13-dotnet`). Not decided
 Recorded 2026-12-04 at the owner's request, as an option, not a plan. **The reason to do it would be the owner's own goal** (learning C#, .NET jobs): it adds nothing for patients, and the Node API works, is tested and is live. **It goes against the original assignment** (`.agents/workflows/harmonysmiles.md`: "Backend: Node.js, Typescript, Express.js", "raw PostgreSQL queries through Node.js"), so the owner decides that first; if it happens, the assignment's file gets a note, like the other places where `docs/` wins.
 - **A port, not a rewrite from scratch.** The expensive part is language-independent and stays: the database (the migrations are SQL, constraints, triggers, audit log, app role), the business rules and the ≈100 audit findings behind them (ARCHITECTURE, CODE_AUDIT, the tests), the frontend (same JSON: `{ success, message, data }`, snake_case), and the whole deploy (gateway, backups, off-site, `deploy.sh`, CI; only the API's Dockerfile changes). What's rewritten is ≈2,300 lines of app code and ≈1,800 of tests.
 - **Mapping:** Express → minimal APIs; zod → FluentValidation; `pg` → Npgsql with the **same SQL** (still no ORM); JWT → JwtBearer; bcrypt → BCrypt.Net (existing hashes keep working); express-rate-limit → the built-in rate limiter; pino → Serilog / `ILogger`; Vitest → xUnit against the same Docker Postgres.
 - **Known traps:** `appointment_date` stays a date (`DateOnly`), never a timestamp; clinic time through `TimeZoneInfo` `Europe/Zurich`; Postgres errors mapped by SQLSTATE (`PostgresException.SqlState`) to the same 400/409/503; the same status codes and messages the frontend shows; the same rate-limit and proxy-hop rules.
-- **Order, so the site is never without a working API:** (1) finish Stage 11; (2) black-box API tests (plain HTTP against a running server, any language), passing on the Node API first; (3) `backend-dotnet/` until it passes them, plus its own unit tests; (4) the gateway sends `/api/*` to it on the local stack, then on the server (a rollback = pointing back); (5) delete `backend/`.
+- **Order, so the site is never without a working API:** (1) finish Stage 11; (2) the black-box API tests of Stage 12, passing on the Node API first; (3) `backend-dotnet/` until it passes them, plus its own unit tests; (4) the gateway sends `/api/*` to it on the local stack, then on the server (a rollback = pointing back); (5) delete `backend/`.
 - **Size (an estimate):** about 1–2 weeks for someone who knows C#, about 3–6 weeks part-time while learning it.
 
 ## 4. Ground rules for every stage
@@ -167,4 +176,5 @@ One or two lines per stage: the details are in the commits, CODE_AUDIT (by ID) a
 | 9 Code shape | done (2026-12-02), `stage-09-code-shape` | `handle(schema, controller)`, types derived from schemas, services split, `LIKE` escaping (D2–D5, S10). Part 23. |
 | 10 Third-pass review fixes | done (2026-12-03), `stage-10-review` | MRN past 9999, id range, sweep audit rows, DB timeouts, logs without patient data (B21–B28, S12, S15–S19, R11, R12, D8–D11, T6–T8). Part 24. |
 | 11 Fourth-pass clean-up | done (2026-12-04), `stage-11-hygiene` | Login limits, no audit IDs in comments, pinned actions + Dependabot, build guide kept as history, shorter rows; backup/offsite stop at once (S24, D12, T10, T12). |
-| 12 API in C# / ASP.NET Core | an option, not decided (2026-12-04) | A port that keeps the database, rules, frontend and deploy; goes against the original assignment, so the owner decides first. |
+| 12 Black-box API tests | planned (2026-12-04) | HTTP-only tests of the API's contract, in `api-tests/`, run by CI against the production stack (T14). |
+| 13 API in C# / ASP.NET Core | an option, not decided (2026-12-04) | A port that keeps the database, rules, frontend and deploy; goes against the original assignment, so the owner decides first. |
