@@ -54,7 +54,12 @@ if [ "${1:-}" = "once" ]; then
   exit $?
 fi
 
+# Stop at once when Docker stops the container (SIGINT for the postgres image, SIGTERM otherwise).
+# A shell only acts on a signal once its foreground command ends, and `sleep` here lasts hours, so
+# Docker waited its 10 s and killed it. `sleep … & wait` can be interrupted: the trap runs at once.
+trap 'exit 0' INT TERM
 while true; do
   backup_once || echo "backup: will retry in 24h" >&2
-  sleep 86400
+  sleep 86400 &
+  wait $!
 done
