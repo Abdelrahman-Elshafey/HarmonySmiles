@@ -143,6 +143,8 @@ services:
       PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
       PGDATABASE: ${POSTGRES_DB:-harmonysmiles}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      # Server only: the healthchecks.io ping URL; empty = no alert (backup.sh).
+      BACKUP_PING_URL: ${BACKUP_PING_URL:-}
     volumes:
       - ./docker/backup:/scripts:ro
       - backups:/backups
