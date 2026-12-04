@@ -149,6 +149,13 @@ docker compose -f compose.prod.yml --env-file .env.prod --profile local-edge dow
 ```
 The browser warns about the certificate until you trust Caddy's local root (`docker compose … cp local-edge:/data/caddy/pki/authorities/local/root.crt .`, then import it as a trusted root), or accept the warning for this site. In Git Bash, put `MSYS_NO_PATHCONV=1` in front of `docker compose … exec` commands with container paths (`/scripts/…`), or Git Bash rewrites them into Windows paths. CI starts this stack on every push too (job `stack`).
 
+**The black-box API tests** run against this stack (without `--profile local-edge` too): seed a test admin, then run them from Git Bash or any shell:
+```bash
+docker compose -f compose.prod.yml --env-file .env.prod exec -T -e ADMIN_USERNAME=api-tests -e ADMIN_PASSWORD=api-tests-password api node dist/db/seed.js
+API_TEST_ADMIN_USERNAME=api-tests API_TEST_ADMIN_PASSWORD=api-tests-password sh api-tests/run.sh
+```
+They book real slots from tomorrow on, so a stack used for them fills up over many runs: `down -v` starts it empty. Never point them at the server: they create patients and appointments.
+
 ## 8. Memory (R17)
 
 Docker sets no memory limit by default, and the server's 4 GB are shared by independent projects. Every service here has one (`mem_limit` in `compose.prod.yml`); a container that goes over is killed and restarted, and only this project is affected.

@@ -1,0 +1,18 @@
+{
+  "name": "harmonysmiles-api-tests",
+  "private": true,
+  "description": "Black-box tests of the HarmonySmiles API: plain HTTP against a running stack (Stage 12).",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

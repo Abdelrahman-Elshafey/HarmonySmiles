@@ -87,7 +87,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Shell scripts (shellcheck)
-        run: shellcheck -s sh scripts/deploy.sh docker/backup/*.sh
+        run: shellcheck -s sh scripts/deploy.sh docker/backup/*.sh api-tests/run.sh
 
       - name: Gateway config
         run: docker run --rm -v "$PWD/docker/gateway:/etc/caddy:ro" caddy:2.11-alpine caddy validate --config /etc/caddy/Caddyfile
@@ -107,14 +107,16 @@ jobs:
 
       # The 404 page comes from Caddy's error route, which once went out without the security headers.
       # Asked from the api container with Node's fetch: busybox wget prints no headers on an error status.
-      - name: Security headers on a missing page
+      # The API from outside, the way the pages use it (api-tests/): booking, login, the admin
+      # workflow, and the gateway's own headers (incl. on a 404). A throwaway admin from the seed.
+      - name: Black-box API tests
+        env:
+          API_TEST_ADMIN_USERNAME: ci-api-tests
+          API_TEST_ADMIN_PASSWORD: ci-api-tests-password
         run: |
-          docker compose -f compose.prod.yml --env-file .env.prod.example exec -T api node -e "
-            fetch('http://gateway/no-such-page.html').then((r) => {
-              const ok = r.status === 404 && r.headers.has('content-security-policy') && r.headers.get('x-frame-options') === 'DENY' && !r.headers.has('server');
-              console.log(r.status, ok ? 'security headers present' : 'security headers MISSING');
-              process.exit(ok ? 0 : 1);
-            })"
+          docker compose -f compose.prod.yml --env-file .env.prod.example exec -T \
+            -e ADMIN_USERNAME="$API_TEST_ADMIN_USERNAME" -e ADMIN_PASSWORD="$API_TEST_ADMIN_PASSWORD" api node dist/db/seed.js
+          sh api-tests/run.sh
 
       - name: Logs (on failure)
         if: failure()

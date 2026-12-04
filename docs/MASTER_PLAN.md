@@ -176,5 +176,5 @@ One or two lines per stage: the details are in the commits, CODE_AUDIT (by ID) a
 | 9 Code shape | done (2026-12-02), `stage-09-code-shape` | `handle(schema, controller)`, types derived from schemas, services split, `LIKE` escaping (D2–D5, S10). Part 23. |
 | 10 Third-pass review fixes | done (2026-12-03), `stage-10-review` | MRN past 9999, id range, sweep audit rows, DB timeouts, logs without patient data (B21–B28, S12, S15–S19, R11, R12, D8–D11, T6–T8). Part 24. |
 | 11 Fourth-pass clean-up | done (2026-12-04), `stage-11-hygiene` | Login limits, no audit IDs in comments, pinned actions + Dependabot, build guide kept as history, shorter rows; backup/offsite stop at once (S24, D12, T10, T12). |
-| 12 Black-box API tests | planned (2026-12-04) | HTTP-only tests of the API's contract, in `api-tests/`, run by CI against the production stack (T14). |
+| 12 Black-box API tests | done (2026-12-04), `stage-12-api-tests` | 27 HTTP-only tests in `api-tests/` (booking, login, admin workflow, gateway headers), run by CI against the production stack; each test its own visitor IP (T14). Part 27. |
 | 13 API in C# / ASP.NET Core | an option, not decided (2026-12-04) | A port that keeps the database, rules, frontend and deploy; goes against the original assignment, so the owner decides first. |
