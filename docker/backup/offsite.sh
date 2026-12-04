@@ -8,7 +8,7 @@
 # `rclone copy` only adds: a dump deleted on the server stays in the bucket. Retention deletes only
 # dumps older than OFFSITE_KEEP_DAYS, and never the newest OFFSITE_KEEP_MIN, however old: if the
 # local backups stop, the last good dumps stay instead of ageing out one by one. The bucket's lock
-# rule (docs/DEPLOYMENT.md §6) also stops anyone, this key included, deleting a young dump.
+# rule (docs/DEPLOYMENT.md §2, step 2) also stops anyone, this key included, deleting a young dump.
 #
 #   offsite.sh        run forever: copy now, then every 6 hours (the service)
 #   offsite.sh once   copy once, then exit (e.g. right after `backup.sh once`)

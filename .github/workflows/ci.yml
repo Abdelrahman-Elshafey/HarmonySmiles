@@ -103,6 +103,17 @@ jobs:
           docker compose -f compose.prod.yml --env-file .env.prod.example exec -T gateway wget -qO- http://127.0.0.1/api/health/db
           docker compose -f compose.prod.yml --env-file .env.prod.example exec -T gateway wget -qO /dev/null http://127.0.0.1/
 
+      # The 404 page comes from Caddy's error route, which once went out without the security headers.
+      # Asked from the api container with Node's fetch: busybox wget prints no headers on an error status.
+      - name: Security headers on a missing page
+        run: |
+          docker compose -f compose.prod.yml --env-file .env.prod.example exec -T api node -e "
+            fetch('http://gateway/no-such-page.html').then((r) => {
+              const ok = r.status === 404 && r.headers.has('content-security-policy') && r.headers.get('x-frame-options') === 'DENY' && !r.headers.has('server');
+              console.log(r.status, ok ? 'security headers present' : 'security headers MISSING');
+              process.exit(ok ? 0 : 1);
+            })"
+
       - name: Logs (on failure)
         if: failure()
         run: docker compose -f compose.prod.yml --env-file .env.prod.example logs

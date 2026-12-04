@@ -20,7 +20,7 @@ visitor ──https──▶ edge ──http, network edge-harmonysmiles──�
 | `migrate` | Same image, `node dist/db/migrate.js`, as the schema's owner: new migrations, then the app role's rights. Runs before every start of `api`. |
 | `postgres` | `postgres:18-alpine`, volume `harmonysmiles-prod_pgdata`. |
 | `backup` | `pg_dump` at start and every 24 h into the volume `harmonysmiles-prod_backups`, 14 days kept (`docker/backup/backup.sh`). |
-| `offsite` | rclone: every 6 h, new dumps go to the R2 bucket `harmonysmiles-backups` (key scoped to that bucket), 30 days kept. Server only (`COMPOSE_PROFILES=offsite`). |
+| `offsite` | rclone: every 6 h, new dumps go to the R2 bucket `harmonysmiles-backups` (key scoped to that bucket, bucket lock against deletes). 30 days kept, but never fewer than the newest 10 (`OFFSITE_KEEP_MIN`): if backups stop, the last good dumps don't age out. Server only (`COMPOSE_PROFILES=offsite`). |
 | `local-edge` | Your computer only (`--profile local-edge`): a stand-in for the server's edge on https://localhost:8443. |
 
 Every service has a memory limit (R17, §8). The names (folder, compose project, network, alias, image, deploy lock, bucket, subdomain) are registered in `aelshafey-server` `docs/PROJECTS.md`, the one file that lists every project on the server: check it before adding a name, and update it when something here changes.
@@ -37,7 +37,7 @@ Every service has a memory limit (R17, §8). The names (folder, compose project,
 3. On the server: `docker network create edge-harmonysmiles`. **Before** the edge's `compose.yml` names it: the edge refuses to start with a missing network, and then every site on the server is down.
 4. In the server repo: the network in `compose.yml` and `caddy/sites/harmonysmiles.caddy`; push, wait for the Validate check, then on the server `git pull`, `docker network connect edge-harmonysmiles edge-caddy-1`, `caddy reload`. Update `docs/PROJECTS.md` (HarmonySmiles: live).
 
-**2. Off-site bucket.** Cloudflare → R2: create the bucket `harmonysmiles-backups`, then an API token with **Object Read & Write on that bucket only**. Note the endpoint (`https://<account-id>.r2.cloudflarestorage.com`), the key id and the secret.
+**2. Off-site bucket.** Cloudflare → R2: create the bucket `harmonysmiles-backups`, then an API token with **Object Read & Write on that bucket only**. Note the endpoint (`https://<account-id>.r2.cloudflarestorage.com`), the key id and the secret. Then the bucket's **Settings → Bucket lock rules**: a rule for all objects (no prefix), retention **30 days**. The key must be allowed to delete (retention), so without the lock anyone who reads `.env.prod` on a broken-into server could delete every dump; with it, nobody (that key included) can delete or overwrite a dump younger than 30 days. Check once: `dc run --rm --no-deps --entrypoint rclone offsite deletefile r2:harmonysmiles-backups/<a fresh dump>` must be refused.
 
 **3. The stack**, on the server:
 ```bash
@@ -78,9 +78,18 @@ On the server, in `~/apps/harmonysmiles`. `dc` below is short for `docker compos
 ```bash
 git fetch && sh scripts/deploy.sh "$(git rev-parse origin/dev)"
 ```
-`deploy.sh` checks out exactly that commit, takes a backup and copies it to R2 at once, builds `harmonysmiles-api:<commit>` on the server, starts it (`migrate` first, `--wait` until healthy), reloads the gateway if its Caddyfile changed, restarts `backup`/`offsite` if their script changed, deletes this project's older images (keeps the previous one) and ends with a smoke test through the gateway. One deploy at a time (`/tmp/harmonysmiles-deploy.lock`). A page or style change is live as soon as the checkout has it: the gateway serves `frontend/` straight from the folder.
+`deploy.sh`, in order:
+1. checks out exactly that commit;
+2. takes a backup whenever a database exists (a one-off container, so it works even if `backup` is stopped) and copies it to R2 at once. A failed backup stops the deploy; a failed upload doesn't (the 6-hourly copy retries);
+3. builds `harmonysmiles-api:<commit>` on the server;
+4. runs `migrate` with the new image **while the old API keeps serving**. A failing migration is rolled back by its own transaction, and nothing else has changed;
+5. only then writes `IMAGE_TAG` into `.env.prod` and replaces the API (`--wait` until healthy);
+6. reloads the gateway if its Caddyfile changed, restarts `backup`/`offsite` if their script changed;
+7. deletes this project's older images (keeps the previous one) and ends with a smoke test through the gateway.
 
-**Rollback:** `sh scripts/deploy.sh <older commit>`. Migrations are **not** undone; a migration that must be reversed needs a new migration.
+**If any step fails, it goes back on its own:** the old checkout (the gateway serves `frontend/` straight from it, so new pages would otherwise talk to the old API), and, if the API was already being replaced, the old `IMAGE_TAG` and image, and the old gateway config. It ends with `deploy: FAILED, back on <old commit>`; the cause is the first error above that line. One deploy at a time (`/tmp/harmonysmiles-deploy.lock`). A page or style change is live as soon as the checkout has it.
+
+**Rollback:** `sh scripts/deploy.sh <older commit>`. Migrations are **not** undone: the older code runs on the newer schema, and its `migrate` logs `Database … is ahead of this code (rollback?)` and carries on. That works because of one rule for every migration: **expand, then contract**. It must keep the previous release working: add a column, table or rule in one release, and remove what it replaces in a later one (never rename or drop in the same release that stops using it). Two limits: a rollback to a commit **older than the Stage 0b review** (`stage-00b-review`) can't cross a migration (that migrator refuses a database that is ahead), and a migration that broke data needs a new migration or a restore (§4), not a rollback.
 
 ```bash
 dc ps                          # what runs, and health
@@ -157,7 +166,10 @@ Measure again on the server after a week (`docker stats --no-stream`) and adjust
 | `network edge-harmonysmiles declared as external, but could not be found` | Create it (`docker network create edge-harmonysmiles`); `deploy.sh` also does. |
 | `curl: SSL… handshake failed` / the browser can't connect over HTTPS, right after the site was added | The edge has no certificate yet. `docker logs edge-caddy-1 2>&1 \| grep -i harmonysmiles \| tail`: NXDOMAIN means its first try ran before the DNS record existed, and a try can hang. In `~/apps/edge`: `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile --force` starts a new one (graceful, other sites unaffected). Happened on the first deploy. |
 | The site answers 502 from the edge | The gateway isn't on `edge-harmonysmiles` or isn't running: `dc ps`, `docker network inspect edge-harmonysmiles`. |
-| `api` never becomes healthy, `migrate` exited 1 | `dc logs migrate`: a failing migration is rolled back and named. An edited migration is refused on purpose (checksum). |
+| `deploy: FAILED, back on <commit>` | The deploy went back to the old version by itself (§3); the cause is the first error above. A failing migration is rolled back and named in `migrate`'s output (fix it in a new commit); an edited one is refused on purpose (checksum); `container … is unhealthy` = the new API didn't start (`dc logs api` shows why, but now for the old one: reproduce with the local stack, §7). |
+| `deploy: the old version did not come back either` | Rare: going back failed too (e.g. a rollback target older than the Stage 0b review, whose migrator refuses a newer database). `dc ps`, `dc logs migrate api`; if the schema is the problem, restore the pre-deploy dump (§4). |
+| `Migration … ran on this database but is missing from the code` | Code from another branch, or a migration deleted from the middle of the list: refused on purpose. A database that is only *ahead* (a rollback) is accepted with a warning. |
+| `offsite: set OFFSITE_S3_ENDPOINT, …` at start | One of the four `OFFSITE_S3_*` settings in `.env.prod` is empty. |
 | Every visitor shares one rate limit, or login is locked for everyone | `TRUST_PROXY_HOPS` doesn't match the real chain (§2 step 5). Orange-cloud DNS adds a hop. |
 | `permission denied for table …` (42501) in the API's log | A table the app role has no rights on: `dc up -d migrate` re-applies them. If the API needs a new kind of right, change `db/appRole.ts` (and its test). |
 | `sh: …\r: not found` in `backup` or `offsite` | A script with Windows line endings. `.gitattributes` keeps `*.sh` as LF; a file copied by hand may not be. |

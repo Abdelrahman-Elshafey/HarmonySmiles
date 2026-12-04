@@ -89,7 +89,7 @@ Docker sets no memory limit by default. On a server shared by several projects, 
 
 ## 9. Deploys that only touch their own things
 
-`scripts/deploy.sh <commit>` runs on the server: backup first, build the image tagged with the commit, `docker compose up --wait` (migrate, then the API, until healthy), reload the gateway if its config changed, a smoke test through the gateway. It deletes only `harmonysmiles-api` images and keeps the previous one for a quick rollback. A global `docker image prune` would also delete *other projects'* rollback images: on a shared server, cleanup is something you do by hand, knowing what's whose.
+`scripts/deploy.sh <commit>` runs on the server: backup first, build the image tagged with the commit, run the migrations while the old API still serves, then `docker compose up --wait` (the new API, until healthy), reload the gateway if its config changed, a smoke test through the gateway, and on any failure it goes back to the old version by itself (that order and the undo came with the Stage 0b review: [Part 26](26-when-a-deploy-fails.md)). It deletes only `harmonysmiles-api` images and keeps the previous one for a quick rollback. A global `docker image prune` would also delete *other projects'* rollback images: on a shared server, cleanup is something you do by hand, knowing what's whose.
 
 Two traps it avoids:
 - **Single-file mounts.** Mounting `Caddyfile` as a file pins the container to that file's old version after `git pull` replaces it. Folders are mounted instead, so the gateway sees new pages at once and `caddy reload` reads the current config.
