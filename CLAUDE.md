@@ -37,6 +37,7 @@ The owner's goal is also **learning**: explain the *why* of each new concept whi
 ## Where to look
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**: file map, request flow, API routes, DB schema, business rules, conventions and gotchas.
 - **[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**: the production stack, first deploy, deploy/rollback, backups and restore, admin accounts, secrets, the local stack, memory limits, failure modes.
+- **[docs/DOTNET_PORT.md](docs/DOTNET_PORT.md)**: Stage 13, the API moving to C# route by route behind the gateway: routing, traps, tests per sub-stage.
 - **[docs/build-guide/](docs/build-guide/00-README.md)**: the 26-part learning guide to how the backend was built (a teaching record, not the spec).
 - **[.agents/rules/](.agents/rules/)**: the owner's standing rules. [.agents/workflows/harmonysmiles.md](.agents/workflows/harmonysmiles.md) is the original assignment; where it disagrees with `docs/`, `docs/` wins.
 
