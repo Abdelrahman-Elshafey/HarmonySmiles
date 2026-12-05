@@ -4,7 +4,7 @@
 **Scope:** `backend/` and the database. The frontend stays as it is until a later pass, so every stage below keeps the current API responses (`{ success, message, data }`) and routes working for the existing pages.
 **How to use this file:** do the stages **in order**, with **one branch and one PR per stage** (`stage-01-tooling`, …). Each stage ends in something you can run and see working. When a stage is done, tick it in the [progress table](#progress) and note anything surprising.
 
-**Status (2026-12-02):** the owner has answered Q1–Q7. Q8–Q14 come from the third audit pass; the owner took the recommended answer for each. **This is a portfolio project for now.** A real-clinic **v2** is planned in a few months and will revisit hosting location, the domain and data protection. Hosting moves to the owner's VPS at `harmonysmiles.aelshafey.com` (Q6). The Render free DB expired; since Stage 0b (2026-12-03) the demo is live on the VPS. Q15 (2026-12-05) decided the port to C#, route by route (Stage 13); Q16–Q20 are open.
+**Status (2026-12-02):** the owner has answered Q1–Q7. Q8–Q14 come from the third audit pass; the owner took the recommended answer for each. **This is a portfolio project for now.** A real-clinic **v2** is planned in a few months and will revisit hosting location, the domain and data protection. Hosting moves to the owner's VPS at `harmonysmiles.aelshafey.com` (Q6). The Render free DB expired; since Stage 0b (2026-12-03) the demo is live on the VPS. Q15–Q20 (2026-12-05) decided the port to C#, route by route (Stage 13), with the recommended answer for each detail.
 
 ---
 
@@ -27,11 +27,11 @@
 | Q13 | Endpoints no page uses (D11)? | **Decided (2026-12-02):** keep `GET /admin/audit-log` (an nFADP tool; a page in v2), remove `GET /admin/appointments/:id`. |
 | Q14 | Unused and misnamed frontend files (T7)? | **Decided (2026-12-02):** delete `nav-bar.html`, `footer.html` and the 5 unused images now, and rewrite `frontend/README.md`. Renames and image compression wait for the frontend pass (they're the collaborator's files). |
 | Q15 | Port the API to C# / ASP.NET Core (Stage 13), and how? | **Decided (2026-12-05):** yes, for the owner's own learning (C#, .NET jobs), **route by route behind the gateway** (option A): the Node API keeps serving until each route has moved, and the original assignment's file gets a note. Safest of the options compared, the best for learning, slower than a one-time switch. |
-| Q16 | Where do the migrations live once Node is gone? | **Open (before 13a).** Recommended: plain `.sql` files (`database/migrations/`), byte-for-byte the current SQL so the stored checksums still match; Node's migrator reads them from 13a on, and a small C# migrator replaces it in 13h. Alternatives: keep a Node-only `migrate` image for good, or a psql script. |
-| Q17 | Plain Npgsql, or Dapper on top of it? | **Open (before 13b).** Recommended: plain Npgsql (`NpgsqlCommand`, reading columns by hand), closest to "raw SQL, no ORM" and the most to learn. Dapper keeps the same SQL but maps rows to records by itself. |
-| Q18 | Validation: FluentValidation or hand-written? | **Open (before 13b).** Recommended: FluentValidation, the common choice in .NET jobs; the messages and their order must match the zod schemas either way. |
-| Q19 | Is the `RateLimit` header part of the contract? | **Open (before 13b).** Recommended: yes. The per-visitor test reads it, and sending it from C# is a few lines; otherwise that test changes to check only the 429s. |
-| Q20 | Who writes each sub-stage? | **Open (before 13a).** Recommended: Claude writes the first route of each kind and explains it, the owner writes the next one of the same kind, and Claude reviews it against `run.sh` and the C# tests. |
+| Q16 | Where do the migrations live once Node is gone? | **Decided (2026-12-05):** plain `.sql` files (`database/migrations/`), byte-for-byte the current SQL so the stored checksums still match; Node's migrator reads them from 13a on, and a small C# migrator replaces it in 13h. (Not chosen: a Node-only `migrate` image for good, or a psql script.) |
+| Q17 | Plain Npgsql, or Dapper on top of it? | **Decided (2026-12-05):** plain Npgsql (`NpgsqlCommand`, reading columns by hand), closest to "raw SQL, no ORM" and the most to learn. (Not chosen: Dapper, which keeps the same SQL but maps rows to records by itself.) |
+| Q18 | Validation: FluentValidation or hand-written? | **Decided (2026-12-05):** FluentValidation, the common choice in .NET jobs. The messages and their order match the zod schemas. |
+| Q19 | Is the `RateLimit` header part of the contract? | **Decided (2026-12-05):** yes. The per-visitor test reads it, so the C# limiter sends the same header. |
+| Q20 | Who writes each sub-stage? | **Decided (2026-12-05):** Claude writes the first route of each kind and explains it, the owner writes the next one of the same kind, and Claude reviews it against `run.sh` and the C# tests. |
 
 ## 2. Decisions taken (from UrConnection, adapted)
 
@@ -155,7 +155,7 @@ Tests that use the API only the way the browser does: plain HTTP to a running se
 7. **13g cutover** (`stage-13g-dotnet-cutover`, 1 day): every other `/api/*` (the JSON 404) goes to C#. Node stays deployed, unused, for one release as a rollback target.
 8. **13h remove Node** (`stage-13h-remove-node`, 3–5 days): the migrator, the app role's grants and the seed in C#; `backend/` deleted; ARCHITECTURE, DEPLOYMENT, CLAUDE.md and the build guide rewritten for .NET.
 
-**Size:** 5–9 weeks part-time while learning C# (option A is about 1.5× a one-time switch, for running two backends). **Done when** every `/api/*` route has served from C# in production for a week with `run.sh` green, and `backend/` is gone. Q16–Q20 are answered before the sub-stage named in each.
+**Size:** 5–9 weeks part-time while learning C# (option A is about 1.5× a one-time switch, for running two backends). **Done when** every `/api/*` route has served from C# in production for a week with `run.sh` green, and `backend/` is gone.
 
 ## 4. Ground rules for every stage
 1. `git fetch origin`, then branch `stage-XX-name` from `origin/dev`. Keep the PR small. Merge only when lint, typecheck, test and build pass (from Stage 1 on).
@@ -190,4 +190,4 @@ One or two lines per stage: the details are in the commits, CODE_AUDIT (by ID) a
 | 10 Third-pass review fixes | done (2026-12-03), `stage-10-review` | MRN past 9999, id range, sweep audit rows, DB timeouts, logs without patient data (B21–B28, S12, S15–S19, R11, R12, D8–D11, T6–T8). Part 24. |
 | 11 Fourth-pass clean-up | done (2026-12-04), `stage-11-hygiene` | Login limits, no audit IDs in comments, pinned actions + Dependabot, build guide kept as history, shorter rows; backup/offsite stop at once (S24, D12, T10, T12). |
 | 12 Black-box API tests | planned (2026-12-04) | HTTP-only tests of the API's contract, in `api-tests/`, run by CI against the production stack (T14). |
-| 13 API in C# / ASP.NET Core | planned (2026-12-05), Q15 | Route by route behind the gateway, sub-stages 13a–13h; details in DOTNET_PORT.md. Q16–Q20 open. |
+| 13 API in C# / ASP.NET Core | planned (2026-12-05), Q15 | Route by route behind the gateway, sub-stages 13a–13h; details in DOTNET_PORT.md. Q16–Q20 decided. |

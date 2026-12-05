@@ -45,8 +45,8 @@ When one path has routes on both sides (e.g. only `POST /api/appointments` moves
 backend-dotnet/
   HarmonySmiles.Api/            # minimal APIs, .NET 10 (LTS until Nov 2028)
     Endpoints/                  # like routes/ + controllers/: thin, validated input in, a service call, JSON out
-    Validation/                 # like middlewares/validators/: one validator per route, the same messages
-    Services/                   # like services/: the only place with SQL, the same statements as backend/
+    Validation/                 # like middlewares/validators/: FluentValidation, one per route, the same messages (Q18)
+    Services/                   # like services/: plain Npgsql, the only place with SQL, the same statements (Q17)
     Infrastructure/             # like config/ + middlewares/: settings, database, errors, rate limits, auth, logging
     Clinic/                     # like utils/clinicTime.ts + generateSlots.ts + phone.ts
   HarmonySmiles.Api.Tests/      # xUnit: fast tests and DB tests, like *.test.ts and *.db.test.ts
@@ -81,7 +81,7 @@ Each is a place where .NET's default differs from what the pages and the black-b
 One handler, the same table as `error.middleware.ts`: `unique_active_appointment` → 409; a CHECK in the client-input list, `22001`, `22007`, `22008` → 400; `57014`/`55P03` → 503 "The server is busy…"; anything else → 500 "Internal server error"; an unknown route → `404 "No route for GET /api/…"` (path without the query string). `PostgresException.SqlState` and `ConstraintName` play the part of `DatabaseError.code` and `.constraint`. Never log `Detail` (it holds the row's values).
 
 ### 4.5 Rate limits and the visitor's IP
-- ASP.NET's built-in rate limiter neither counts **only failures** (the login limit) nor sends the `RateLimit` header the per-visitor test reads (Q19). Plan for a small fixed-window limiter of our own: the same windows and limits, keyed per IPv4 address or IPv6 /56 block, its 429 through the error handler.
+- ASP.NET's built-in rate limiter neither counts **only failures** (the login limit) nor sends the `RateLimit` header, which stays part of the contract (Q19). So: a small fixed-window limiter of our own, sending the same header: the same windows and limits, keyed per IPv4 address or IPv6 /56 block, its 429 through the error handler.
 - The visitor's IP: `ForwardedHeaders` trusts only loopback by default and reads one hop. Configure it from `TRUST_PROXY_HOPS` (`ForwardLimit` = hops, the private networks as known networks), or every visitor is the gateway's address. The `TRUST_PROXY_HOPS=1` negative control (build guide part 27) shows exactly that, so it is re-run whenever a limit moves.
 
 ### 4.6 Time
